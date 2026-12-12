@@ -5,7 +5,10 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use rusqlite::{types::Value, Connection, OpenFlags, Transaction, TransactionBehavior, MAIN_DB};
+use rusqlite::{
+    backup::NO_PROGRESS, types::Value, Connection, OpenFlags, Transaction, TransactionBehavior,
+    MAIN_DB,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -1692,7 +1695,7 @@ pub(crate) fn snapshot_sqlite_database(source: &Path, target: &Path) -> Result<(
     )
     .map_err(|_| "failed to open migration database source".to_string())?;
     source_connection
-        .backup(MAIN_DB, target, None)
+        .backup(MAIN_DB, target, NO_PROGRESS)
         .map_err(|_| "failed to snapshot migration database".to_string())?;
     quick_check_sqlite(target)
 }

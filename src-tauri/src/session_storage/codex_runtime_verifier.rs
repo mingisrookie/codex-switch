@@ -3373,7 +3373,7 @@ mod tests {
         assert_eq!(
             connection
                 .query_row("SELECT COUNT(*) FROM threads", [], |row| row
-                    .get::<_, usize>(0))
+                    .get::<_, i64>(0))
                 .unwrap(),
             5
         );
@@ -3568,20 +3568,27 @@ mod tests {
         let subagent = sessions.join("subagent.jsonl");
         let conflict = sessions.join("conflict-canonical.jsonl");
         let conflict_branch = conflict_recovery.join("conflict-branch.jsonl");
-        write_runtime_session(&ordinary, "thread-ordinary", 2, false, "ordinary");
-        write_runtime_session(&long, "thread-long", 32, false, "long");
-        write_runtime_session(&subagent, "thread-subagent", 2, true, "subagent");
-        write_runtime_session(&conflict, "thread-conflict", 2, false, "canonical");
-        write_runtime_session(&conflict_branch, "thread-conflict", 2, false, "branch");
+        // Native thread/list needs UUIDs and thread/read needs complete session metadata.
+        let [ordinary_id, long_id, subagent_id, conflict_id] =
+            [101, 102, 103, 104].map(|n| next_capability_thread_id(&BTreeSet::new(), n).unwrap());
+        for (path, id, turns, tool, label) in [
+            (&ordinary, &ordinary_id, 2, false, "ordinary"),
+            (&long, &long_id, 32, false, "long"),
+            (&subagent, &subagent_id, 2, true, "subagent"),
+            (&conflict, &conflict_id, 2, false, "canonical"),
+            (&conflict_branch, &conflict_id, 2, false, "branch"),
+        ] {
+            super::write_runtime_capability_session(path, id, turns, tool, label).unwrap();
+        }
 
         let database = source.join("state_5.sqlite");
         let connection = Connection::open(&database).unwrap();
         connection.execute("DELETE FROM threads", []).unwrap();
         for (thread_id, path, source_kind, title) in [
-            ("thread-ordinary", &ordinary, "cli", "Ordinary"),
-            ("thread-long", &long, "cli", "Long"),
-            ("thread-subagent", &subagent, "subAgent", "Subagent tool"),
-            ("thread-conflict", &conflict, "cli", "Conflict canonical"),
+            (&ordinary_id, &ordinary, "cli", "Ordinary"),
+            (&long_id, &long, "cli", "Long"),
+            (&subagent_id, &subagent, "subAgent", "Subagent tool"),
+            (&conflict_id, &conflict, "cli", "Conflict canonical"),
         ] {
             connection.execute(
                 "INSERT INTO threads (id, rollout_path, created_at, updated_at, source, model_provider, cwd, title, sandbox_policy, approval_mode, has_user_event, archived, first_user_message, created_at_ms, updated_at_ms, preview, recency_at, recency_at_ms) VALUES (?1, ?2, 1, 2, ?3, 'openai', '.', ?4, '{\"type\":\"danger-full-access\"}', 'never', 1, 0, ?4, 1000, 2000, ?4, 2, 2000)",
@@ -3599,26 +3606,14 @@ mod tests {
                 logical_thread_id: Some(thread_id.to_string()),
             };
         let sources = vec![
-            session_source(
-                &ordinary,
-                "canonical/sessions/ordinary.jsonl",
-                "thread-ordinary",
-            ),
-            session_source(&long, "canonical/sessions/long.jsonl", "thread-long"),
-            session_source(
-                &subagent,
-                "canonical/sessions/subagent.jsonl",
-                "thread-subagent",
-            ),
-            session_source(
-                &conflict,
-                "canonical/sessions/conflict.jsonl",
-                "thread-conflict",
-            ),
+            session_source(&ordinary, "canonical/sessions/ordinary.jsonl", &ordinary_id),
+            session_source(&long, "canonical/sessions/long.jsonl", &long_id),
+            session_source(&subagent, "canonical/sessions/subagent.jsonl", &subagent_id),
+            session_source(&conflict, "canonical/sessions/conflict.jsonl", &conflict_id),
             session_source(
                 &conflict_branch,
                 "recovery/conflict-branch.jsonl",
-                "thread-conflict",
+                &conflict_id,
             ),
             MigrationBackupSource {
                 source_path: database,

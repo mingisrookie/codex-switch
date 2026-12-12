@@ -20,6 +20,7 @@
 
 - Windows x64 便携版可从 v0.4.0 的“检查更新”升级，或下载下方的 `codex-switch.exe`。无需重新填写已保存的中转站配置。本次新增的本机偏好仅包括皮肤与明暗模式，搜索词和勾选状态不写入配置。
 - 本版沿用现有请求路由和会话存储格式。首页显示本机配置，服务可用性仍需以实际请求为准。
+- 更新内置 SQLite、诊断包 ZIP 读写以及 JSON、URL 和 Cookie 处理依赖，修复本次发布检查发现的依赖安全问题。原有备份与会话无需手工转换。
 - EXE 的 Windows Authenticode 状态为 **NotSigned**。随附的 `codex-switch.cdx.json` 是 Rust 组件清单。GitHub 构建来源与清单证明不替代 Windows 代码签名。
 
 ### 验证

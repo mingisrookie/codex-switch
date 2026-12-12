@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::{fs, path::Path, time::Duration};
 
 #[cfg(test)]
-use rusqlite::{Connection, OpenFlags, MAIN_DB};
+use rusqlite::{backup::NO_PROGRESS, Connection, OpenFlags, MAIN_DB};
 use serde::Serialize;
 
 use crate::{
@@ -240,7 +240,7 @@ fn initialize_shared_database(source: &Path, target: &Path) -> Result<(), String
     let source_conn = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| format!("failed to open source state_5.sqlite: {error}"))?;
     source_conn
-        .backup(MAIN_DB, target, None)
+        .backup(MAIN_DB, target, NO_PROGRESS)
         .map_err(|error| format!("failed to initialize shared state_5.sqlite: {error}"))?;
     let conn = Connection::open(target)
         .map_err(|error| format!("failed to open initialized shared state_5.sqlite: {error}"))?;

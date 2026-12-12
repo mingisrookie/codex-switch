@@ -9,7 +9,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use rusqlite::{types::Value as SqlValue, Connection, OpenFlags, MAIN_DB};
+use rusqlite::{backup::NO_PROGRESS, types::Value as SqlValue, Connection, OpenFlags, MAIN_DB};
 use sha2::{Digest, Sha256};
 use toml_edit::DocumentMut;
 use walkdir::WalkDir;
@@ -448,7 +448,7 @@ fn snapshot_goals_database(
         )
         .map_err(|_| "failed to open goals database read-only".to_string())?;
         source
-            .backup(MAIN_DB, &stage, None)
+            .backup(MAIN_DB, &stage, NO_PROGRESS)
             .map_err(|_| "failed to create goals database snapshot".to_string())?;
         drop(source);
         let connection = Connection::open_with_flags(
@@ -729,7 +729,7 @@ fn snapshot_database_references(
         )
         .map_err(|_| "failed to open a runtime database read-only".to_string())?;
         source
-            .backup(MAIN_DB, &stage, None)
+            .backup(MAIN_DB, &stage, NO_PROGRESS)
             .map_err(|_| "failed to create a runtime database snapshot".to_string())?;
         drop(source);
         let snapshot = Connection::open_with_flags(

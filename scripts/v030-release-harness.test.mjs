@@ -8,6 +8,7 @@ import test from "node:test";
 
 import {
   assertEvidenceHasNoAbsoluteWindowsPath,
+  captureLaunchDiagnostics,
   copyBoundExecutable,
   isPathInside,
   processRowsForExecutable,
@@ -24,6 +25,7 @@ import {
 } from "./v030-old-runtime-e2e.mjs";
 import {
   UPDATER_HELP,
+  launchUpdaterWindow,
   parseUpdaterOptions,
   runUpdaterE2e,
   startTargetLock,
@@ -197,6 +199,81 @@ test("current product and updater gates use graceful test-owned shutdown only", 
   const primeProfile = library.match(/export async function primeWebViewProfile[\s\S]*?\n}\n\nexport async function waitForTauriTarget/)?.[0] ?? "";
   assert.ok(primeProfile.length > 0);
   assert.doesNotMatch(primeProfile, /\bprocess\.kill\s*\(|\.kill\s*\(/);
+});
+
+function updaterLaunchFixture() {
+  const calls = [];
+  let pid = 0;
+  const launch = async (overrides) => launchUpdaterWindow("owned.exe", 38888, { label: "success" }, {
+    launch: (file, options) => {
+      pid += 1;
+      calls.push(["launch", file, options.label]);
+      return { child: { pid }, state: { pid, exited: false } };
+    },
+    connect: async () => { throw new Error("WebView unavailable"); },
+    close: async (id, file) => calls.push(["close", id, file]),
+    waitForExit: async (file) => calls.push(["exit", file]),
+    waitForPort: async (port) => calls.push(["port", port]),
+    pause: async () => calls.push(["pause"]),
+    ...overrides,
+  });
+  return { calls, launch };
+}
+
+test("every failed updater launch including the final timeout releases its own window and port", async () => {
+  const { calls, launch } = updaterLaunchFixture();
+  await assert.rejects(launch(), /WebView unavailable/);
+  const expected = [];
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    expected.push(
+      ["launch", "owned.exe", attempt === 1 ? "success" : `success-attempt-${attempt}`],
+      ["close", attempt, "owned.exe"], ["exit", "owned.exe"], ["port", 38888],
+    );
+    if (attempt < 3) expected.push(["pause"]);
+  }
+  assert.deepEqual(calls, expected);
+});
+
+test("a successful retry hands off the live updater window and stops retrying", async () => {
+  const { calls, launch } = updaterLaunchFixture();
+  const result = await launch({
+    connect: async (_port, _predicate, _timeout, { observed }) => {
+      if (observed.child.pid === 1) throw new Error("no CDP");
+      return { type: "page" };
+    },
+  });
+  assert.equal(result.launchAttempts, 2);
+  assert.equal(result.child.pid, 2);
+  assert.equal(result.initialTarget.type, "page");
+  assert.deepEqual(calls.filter(([action]) => action === "close"), [["close", 1, "owned.exe"]]);
+});
+
+test("an updater launch never retries over a failed teardown or closes a dead PID", async () => {
+  const locked = updaterLaunchFixture();
+  await assert.rejects(locked.launch({
+    waitForPort: async () => { throw new Error("port stayed open"); },
+  }), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.deepEqual(error.errors.map((e) => e.message), ["WebView unavailable", "port stayed open"]);
+    return true;
+  });
+  assert.equal(locked.calls.filter(([action]) => action === "launch").length, 1);
+  const dead = updaterLaunchFixture();
+  await assert.rejects(dead.launch({
+    connect: async (_port, _predicate, _timeout, { observed }) => {
+      observed.state.exited = true;
+      throw new Error("child exited");
+    },
+  }), /child exited/);
+  assert.deepEqual(dead.calls, [["launch", "owned.exe", "success"], ["exit", "owned.exe"], ["port", 38888]]);
+});
+
+test("launch diagnostics cannot collect unrelated WebView profiles", { skip: process.platform !== "win32" }, async () => {
+  await withTemporaryParent(async (root) => {
+    const result = await captureLaunchDiagnostics(38888, path.join(root, "codex-switch.exe"));
+    assert.deepEqual(result.productProcesses, []);
+    assert.deepEqual(result.host.webview2, []);
+  });
 });
 
 test("updater waits for the Tauri invoke bridge instead of racing first paint", async () => {

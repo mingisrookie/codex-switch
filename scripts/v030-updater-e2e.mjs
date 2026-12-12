@@ -8,6 +8,7 @@ import {
   V02_RELEASE_SHA256,
   assertEvidenceHasNoAbsoluteWindowsPath,
   assertOnlyFlags,
+  closeMainWindowExact,
   downloadBoundAsset,
   fetchGithubJson,
   invokeExpression,
@@ -260,6 +261,36 @@ async function countProcessesInside(root) {
   return Array.isArray(parsed) ? parsed : [parsed];
 }
 
+// A primed WebView can still start without a listener. Each attempt owns one
+// window and must release it before a retry or a final failure is reported.
+export async function launchUpdaterWindow(target, port, options, {
+  launch = spawnObservedProduct, connect = waitForTauriTarget, close = closeMainWindowExact,
+  waitForExit = waitForNoExecutableProcess, waitForPort = waitForDebugPortClosed, pause = sleep,
+} = {}) {
+  const attempts = 3;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const observed = launch(target, {
+      ...options,
+      label: attempt === 1 ? options.label : `${options.label}-attempt-${attempt}`,
+    });
+    try {
+      const initialTarget = await connect(port, undefined, 60_000, { observed, executable: target });
+      return { child: observed.child, initialTarget, launchAttempts: attempt };
+    } catch (error) {
+      const exitedEarly = observed.state.exited;
+      try {
+        if (!exitedEarly) await close(observed.state.pid, target);
+        await waitForExit(target, 60_000);
+        await waitForPort(port, 30_000);
+      } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], "updater launch failed and cleanup could not be verified");
+      }
+      if (exitedEarly || attempt === attempts) throw error;
+      await pause(3_000);
+    }
+  }
+}
+
 async function runScenario(runRoot, name, port, oldRelease, newRelease, versions) {
   const rollback = name === "replacement-lock-rollback";
   const scenarioRoot = requireInside(runRoot, path.join(runRoot, "scenarios", name), "scenario root");
@@ -295,39 +326,16 @@ async function runScenario(runRoot, name, port, oldRelease, newRelease, versions
     logDirectory: path.join(scenarioRoot, "logs"),
     args: browserSwitchArguments,
   });
-  // The WebView2 debug listener does not start reliably on every launch even with
-  // a primed profile and the switches present on the browser command line: two
-  // otherwise identical runs on the same host produced opposite outcomes. Retry a
-  // bounded number of whole launches rather than waiting longer on a browser that
-  // already decided not to listen.
-  let observed;
-  let initialTarget;
-  let launchAttempts = 0;
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    launchAttempts = attempt;
-    observed = spawnObservedProduct(target, {
-      cwd: workspace,
-      env: environment,
-      logDirectory: path.join(scenarioRoot, "logs"),
-      label: attempt === 1 ? name : `${name}-attempt-${attempt}`,
-      args: browserSwitchArguments,
-    });
-    try {
-      initialTarget = await waitForTauriTarget(port, undefined, 60_000, { observed, executable: target });
-      break;
-    } catch (error) {
-      if (attempt === 3) throw error;
-      await closeMainWindowExact(observed.state.pid, target);
-      await waitForNoExecutableProcess(target, 60_000);
-      await waitForDebugPortClosed(port, 30_000).catch(() => {});
-      await sleep(3_000);
-    }
-  }
-  const child = observed.child;
+  const { child, initialTarget, launchAttempts } = await launchUpdaterWindow(target, port, {
+    cwd: workspace,
+    env: environment,
+    logDirectory: path.join(scenarioRoot, "logs"),
+    label: name,
+    args: browserSwitchArguments,
+  });
   let initialCdp;
   let restartedCdp;
   let targetLock;
-  let restartedObserved = false;
   let failure;
   try {
     initialCdp = new CdpClient(initialTarget.webSocketDebuggerUrl);
@@ -365,7 +373,6 @@ async function runScenario(runRoot, name, port, oldRelease, newRelease, versions
     await waitForOriginalPidExit(target, child.pid);
     const restarted = await waitForRestartedApp(port, expectedVersion, expectedNotice);
     restartedCdp = restarted.cdp;
-    restartedObserved = true;
     if (restarted.state.notice?.status !== expectedNotice || restarted.state.title !== "ChatGPT Switch") throw new Error("restarted application notice does not prove the expected ACK branch");
     const processes = await processRowsForExecutable(target);
     if (processes.length !== 1 || processes[0].pid === child.pid) throw new Error("updater did not produce one distinct same-path application PID");
@@ -423,17 +430,16 @@ async function runScenario(runRoot, name, port, oldRelease, newRelease, versions
       try { await restartedCdp.evaluate(invokeExpression("request_app_exit"), 10_000); } catch {}
       restartedCdp.close();
     }
-    if (!restartedObserved && failure) {
-      // Fail closed without force-killing unrelated processes. Only the exact target is addressed.
-      const rows = await processRowsForExecutable(target).catch(() => []);
-      if (rows.length === 1) {
-        try {
-          const fallbackTarget = await waitForTauriTarget(port, undefined, 2_000);
-          const fallback = new CdpClient(fallbackTarget.webSocketDebuggerUrl);
-          await fallback.connect();
-          await fallback.evaluate(invokeExpression("request_app_exit"), 5_000).catch(() => {});
-          fallback.close();
-        } catch {}
+    if (failure) {
+      // The renderer may never have offered CDP. Only close a window whose
+      // executable still matches this scenario's unique install path.
+      try {
+        const rows = await processRowsForExecutable(target);
+        if (rows.length === 1) await closeMainWindowExact(rows[0].pid, target);
+        await waitForNoExecutableProcess(target, 30_000);
+        await waitForDebugPortClosed(port, 30_000);
+      } catch (cleanupError) {
+        throw new AggregateError([failure, cleanupError], "updater failed and cleanup could not be verified");
       }
     }
   }

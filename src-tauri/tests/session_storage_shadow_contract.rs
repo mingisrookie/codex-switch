@@ -38,7 +38,7 @@ use codex_switch_lib::{
     },
     AutomaticGcSafeWindowObservation,
 };
-use rusqlite::{params, Connection, OpenFlags, MAIN_DB};
+use rusqlite::{backup::NO_PROGRESS, params, Connection, OpenFlags, MAIN_DB};
 use sha2::{Digest, Sha256};
 use tempfile::{tempdir, tempdir_in};
 use walkdir::WalkDir;
@@ -877,7 +877,7 @@ fn snapshot_core_real_databases(
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .unwrap();
-        connection.backup(MAIN_DB, &target, None).unwrap();
+        connection.backup(MAIN_DB, &target, NO_PROGRESS).unwrap();
         drop(connection);
         copied.push((source, target));
     }
@@ -961,7 +961,7 @@ fn snapshot_real_databases(
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .unwrap();
-        connection.backup(MAIN_DB, &target, None).unwrap();
+        connection.backup(MAIN_DB, &target, NO_PROGRESS).unwrap();
         drop(connection);
         copied.push((source, target));
     }

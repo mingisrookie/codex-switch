@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use rusqlite::{Connection, OpenFlags, MAIN_DB};
+use rusqlite::{backup::NO_PROGRESS, Connection, OpenFlags, MAIN_DB};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
@@ -5988,7 +5988,7 @@ fn snapshot_sqlite(source: &Path, target: &Path) -> Result<(), String> {
     )
     .map_err(|_| "failed to open restore import database source".to_string())?;
     source_connection
-        .backup(MAIN_DB, target, None)
+        .backup(MAIN_DB, target, NO_PROGRESS)
         .map_err(|_| "failed to snapshot restore import database".to_string())?;
     quick_check_sqlite(target)
 }

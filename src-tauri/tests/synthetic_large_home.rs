@@ -316,10 +316,11 @@ fn changed_mtime_count(before: &[FileSnapshot], after: &[FileSnapshot]) -> usize
 
 fn assert_all_providers(home: &Path, expected: &str, expected_count: usize) {
     let conn = Connection::open(home.join("state_5.sqlite")).unwrap();
-    let total: usize = conn
+    let expected_count = i64::try_from(expected_count).unwrap();
+    let total: i64 = conn
         .query_row("SELECT COUNT(*) FROM threads", [], |row| row.get(0))
         .unwrap();
-    let matching: usize = conn
+    let matching: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM threads WHERE model_provider = ?1",
             [expected],

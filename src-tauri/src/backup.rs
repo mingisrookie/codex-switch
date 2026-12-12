@@ -21,7 +21,7 @@ use crate::{
     file_ops::atomic_rewrite,
 };
 
-use rusqlite::{Connection, OpenFlags, MAIN_DB};
+use rusqlite::{backup::NO_PROGRESS, Connection, OpenFlags, MAIN_DB};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use toml_edit::DocumentMut;
@@ -5677,7 +5677,7 @@ fn snapshot_sqlite(
     let source_conn = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| format!("failed to open {file_name} for backup: {error}"))?;
     source_conn
-        .backup(MAIN_DB, &snapshot, None)
+        .backup(MAIN_DB, &snapshot, NO_PROGRESS)
         .map_err(|error| format!("failed to create SQLite backup snapshot: {error}"))?;
     let result = encrypt_payload(&snapshot, backup_dir, relative_path);
     let _ = fs::remove_file(snapshot);

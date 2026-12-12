@@ -910,20 +910,23 @@ mod tests {
         let expected_hash = context.archive.sha256().to_string();
         assert_eq!(context.archive.sha256(), expected_hash);
         assert!(registry.take(&retained, now).is_none());
+    }
 
-        registry.insert(
-            prepared_context(
-                "diagnostic-export-context-ffffffffffffffffffffffffffffffff",
-                now - PREPARED_EXPORT_TTL - Duration::from_secs(1),
-            ),
-            now,
-        );
-        assert!(registry
-            .take(
-                "diagnostic-export-context-ffffffffffffffffffffffffffffffff",
-                now,
-            )
-            .is_none());
+    #[test]
+    fn prepared_registry_checks_expiry_on_both_insert_and_take() {
+        // Subtracting the TTL from a fresh Windows runner's clock can underflow.
+        let start = Instant::now();
+        let limit = start + PREPARED_EXPORT_TTL;
+        let expired = limit + Duration::from_secs(1);
+        let id = "diagnostic-export-context-ffffffffffffffffffffffffffffffff";
+        let mut registry = PreparedExportRegistry::default();
+        registry.insert(prepared_context(id, start), start);
+        assert!(registry.take(id, limit).is_some());
+        registry.insert(prepared_context(id, start), limit);
+        assert_eq!(registry.entries.len(), 1);
+        assert!(registry.take(id, expired).is_none());
+        registry.insert(prepared_context(id, start), expired);
+        assert!(registry.entries.is_empty());
     }
 
     #[test]

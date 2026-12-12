@@ -2718,7 +2718,6 @@ fn logical_state_digest(connection: &Connection) -> Result<String, String> {
             .map_err(|error| format!("failed to inspect session view table: {error}"))?;
         let column_names = rows_statement
             .column_names()
-            .into_iter()
             .map(str::to_string)
             .collect::<Vec<_>>();
         for column in &column_names {

@@ -939,7 +939,10 @@ fn self_check_zip<R: Read + std::io::Seek>(
         let mut entry = zip
             .by_index(index)
             .map_err(|_| "failed to inspect a diagnostic ZIP entry".to_string())?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|_| "failed to decode a diagnostic ZIP entry name".to_string())?
+            .into_owned();
         if entry.is_dir() || !allowed.contains(name.as_str()) || actual.contains_key(&name) {
             return Err("the diagnostic ZIP contains an unsafe entry".to_string());
         }
@@ -1116,7 +1119,10 @@ mod tests {
 
         let mut archive = ZipArchive::new(std::fs::File::open(receipt.path).unwrap()).unwrap();
         let mut names = (0..archive.len())
-            .map(|index| archive.by_index(index).unwrap().name().to_string())
+            .map(|index| {
+                let entry = archive.by_index(index).unwrap();
+                entry.name().unwrap().into_owned()
+            })
             .collect::<Vec<_>>();
         names.sort();
         let mut expected = ENTRY_NAMES.map(str::to_string).to_vec();

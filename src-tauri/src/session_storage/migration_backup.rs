@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rusqlite::{Connection, OpenFlags, MAIN_DB};
+use rusqlite::{backup::NO_PROGRESS, Connection, OpenFlags, MAIN_DB};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -549,7 +549,7 @@ fn snapshot_sqlite(source: &Path, target: &Path) -> Result<(u64, String), String
     )
     .map_err(|error| sqlite_failure("failed to open migration SQLite source", &error))?;
     connection
-        .backup(MAIN_DB, &canonical_target, None)
+        .backup(MAIN_DB, &canonical_target, NO_PROGRESS)
         .map_err(|error| sqlite_failure("failed to snapshot migration SQLite source", &error))?;
     drop(connection);
     quick_check_sqlite(target)?;

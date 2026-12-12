@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use rusqlite::{Connection, OpenFlags, MAIN_DB};
+use rusqlite::{backup::NO_PROGRESS, Connection, OpenFlags, MAIN_DB};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -1203,7 +1203,7 @@ fn snapshot_database_digests(
             )
             .map_err(|_| "failed to open migration database for snapshot".to_string())?;
             source
-                .backup(MAIN_DB, &snapshot, None)
+                .backup(MAIN_DB, &snapshot, NO_PROGRESS)
                 .map_err(|_| "failed to create migration database snapshot".to_string())?;
             drop(source);
             let snapshot_connection = Connection::open_with_flags(

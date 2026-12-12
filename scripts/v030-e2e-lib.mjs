@@ -650,16 +650,20 @@ export async function captureLaunchDiagnostics(port, executable, observed) {
     "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)",
     "$port=[int]$env:V030_DEBUG_PORT",
     "$listeners=@(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue|ForEach-Object{[ordered]@{address=$_.LocalAddress;owner=$_.OwningProcess}})",
-    // The browser command line settles whether the debugging switches ever reached
-    // WebView2, which no amount of timeout tuning can distinguish from a refusal.
-    "$webview=@(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" -ErrorAction SilentlyContinue|ForEach-Object{[ordered]@{pid=$_.ProcessId;type=([regex]::Match($_.CommandLine,'--type=([^ ]+)').Groups[1].Value);remoteDebugging=($_.CommandLine -match '--remote-debugging-port');userDataDir=([regex]::Match($_.CommandLine,'--user-data-dir=\"?([^\"]*)\"?').Groups[1].Value);commandLine=$(if($_.CommandLine -match '--type='){''}else{$_.CommandLine.Substring(0,[Math]::Min(900,$_.CommandLine.Length))})}})",
+    // Restrict diagnostics to the browser launched by this exact product PID.
+    // Process command lines and profile paths can contain private data.
+    "$owner=[int]$env:V030_PRODUCT_PID",
+    "$webview=@(if($owner -gt 0){Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe' AND ParentProcessId=$owner\" -ErrorAction SilentlyContinue|ForEach-Object{[ordered]@{pid=$_.ProcessId;remoteDebugging=($_.CommandLine -match \"--remote-debugging-port=$port(?:\\s|$)\");profileAssigned=($_.CommandLine -match '--user-data-dir=')}}})",
     "$runtime=''",
     "foreach($key in @('HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}','HKLM:\\SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}')){if(-not $runtime -and (Test-Path $key)){$runtime=(Get-ItemProperty $key).pv}}",
     "[ordered]@{webView2Runtime=$runtime;listeners=$listeners;webview2=$webview}|ConvertTo-Json -Compress -Depth 4",
   ].join(";");
   try {
+    const owner = Array.isArray(diagnostics.productProcesses)
+      && diagnostics.productProcesses.some((row) => row.pid === observed?.state.pid)
+      ? observed.state.pid : 0;
     const result = await runCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
-      env: { ...process.env, V030_DEBUG_PORT: String(port) },
+      env: { ...process.env, V030_DEBUG_PORT: String(port), V030_PRODUCT_PID: String(owner) },
       timeoutMs: 20_000,
     });
     diagnostics.host = JSON.parse(result.stdout.trim() || "{}");
