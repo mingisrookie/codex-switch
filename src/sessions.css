@@ -1,0 +1,189 @@
+.session-hero .hero-meta, .session-filter-panel, .session-search, .session-sort, .filter-list,
+.session-selection-note, .session-selection-toolbar, .selection-left, .select-all-box,
+.session-pagination, .session-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.session-hero .hero-meta {
+  flex-wrap: wrap;
+  margin-top: 9px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hero-meta span + span { padding-left: 10px; border-left: 1px solid var(--line-strong); }
+.hero-meta span:last-child { color: var(--accent); }
+.session-hero .hero-actions { text-align: right; }
+#session-merge-hint { margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.session-manager-grid {
+  --pad: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+  container-type: inline-size;
+}
+
+.session-filter-panel { flex-wrap: wrap; padding: var(--pad) var(--pad) 12px; gap: 14px; }
+.session-search, .session-sort select, .session-bulk-select {
+  padding: 0 11px;
+  height: 39px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.session-search { flex: 1; background: var(--soft); min-width: 210px; color: var(--muted); }
+.session-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.session-search input { flex: 1; outline: none; border: none; color: var(--ink); background: transparent; }
+.session-search input::-webkit-search-cancel-button { display: none; }
+.session-search svg { width: 17px; height: 17px; }
+.session-search button { display: flex; padding: 4px; border: 0; background: none; cursor: pointer; }
+.session-search kbd { font: 12px "Segoe UI", sans-serif; }
+.session-sort { color: var(--muted); font-size: 13px; }
+.session-sort select { color: var(--ink); }
+.filter-list { width: 100%; flex-wrap: wrap; gap: 5px; }
+.filter-list button { border: none; color: var(--muted); padding: 6px 13px; min-height: 33px; }
+.filter-list button.active, .filter-list button.active:hover { color: var(--accent); background: var(--accent-soft); }
+.session-table-card { scroll-margin-top: calc(var(--toolbar) + 8px); }
+.session-list-summary {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 var(--pad) 12px;
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+
+.session-selection-note { justify-content: space-between; background: var(--amber-soft); padding: 10px var(--pad); }
+.session-selection-note p { color: var(--amber-text); }
+.session-selection-note button { flex-shrink: 0; }
+.session-selection-toolbar {
+  flex-wrap: wrap;
+  padding: 10px var(--pad);
+  font-size: 13px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.session-selection-toolbar .detail-actions { margin: 0; }
+.selection-count { margin-left: auto; font-size: 12px; color: var(--muted); }
+.session-selection-toolbar button, .session-selection-toolbar .session-bulk-select {
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.session-selection-toolbar .detail-actions button:first-child:enabled {
+  color: white;
+  background: var(--action);
+  border-color: var(--action);
+}
+
+.session-table-card input[type="checkbox"] { width: 15px; height: 15px; margin: 0; cursor: pointer; }
+.session-table-head, .session-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 20px minmax(140px, 1fr) minmax(90px, .35fr) 64px 70px 134px 107px;
+  gap: 10px;
+  min-height: 64px;
+  padding: 10px var(--pad);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.session-table-head { min-height: 38px; font-size: 12px; font-weight: 600; background: var(--soft); }
+.session-row:hover { background: var(--soft); }
+.session-row.selected { background: var(--accent-soft); }
+.session-title-cell { min-width: 0; display: grid; gap: 4px; }
+.session-disclosure {
+  justify-content: flex-start;
+  text-align: left;
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.session-disclosure:hover { color: var(--accent); }
+.session-disclosure svg { width: 14px; height: 14px; color: var(--muted); }
+.session-disclosure[aria-expanded="true"] svg { transform: rotate(180deg); }
+.session-disclosure[aria-expanded="true"] strong { overflow-wrap: anywhere; }
+.session-disclosure[aria-expanded="false"] strong, .session-path, .session-provider {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-path { font-size: 11px; }
+.session-provider { font-family: Consolas, monospace; font-size: 12px; }
+.session-row .pill { border-radius: 7px; min-height: 24px; font-size: 11px; font-weight: 500; justify-self: start; }
+.session-remote-action .ghost-button.inline { white-space: nowrap; padding: 4px 8px; font-size: 12px; min-height: 30px; }
+.session-detail-row { padding: 4px var(--pad); background: var(--soft); border-bottom: 1px solid var(--line); }
+.session-details {
+  display: grid;
+  gap: 8px;
+  margin-left: 30px;
+  padding-block: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.session-details div { display: grid; gap: 8px; grid-template-columns: 5.5em minmax(0, 1fr); }
+.session-details dd { color: var(--ink); overflow-wrap: anywhere; user-select: text; font-family: Consolas, monospace; }
+.session-pagination { padding: 12px var(--pad); justify-content: space-between; color: var(--muted); font-size: 13px; }
+.session-pagination button { min-height: 34px; }
+.session-manager-grid > .safe-note { padding: 0 var(--pad) 15px; }
+.session-table .empty-state { display: grid; justify-items: center; gap: 12px; padding-block: 30px; }
+
+@container (min-width: 730px) {
+  .selection-controls { position: sticky; top: var(--toolbar); z-index: 2; }
+  .app-shell .session-row :is(input,button) { scroll-margin-top: calc(var(--toolbar) + 75px); }
+  .app-shell .session-table-card:has(.session-selection-note) .session-row :is(input,button) {
+    scroll-margin-top: calc(var(--toolbar) + 144px);
+  }
+}
+
+@container (max-width: 729px) {
+  .session-filter-panel { gap: 8px; }
+  .filter-list button { padding-inline: 9px; }
+  .session-selection-toolbar { justify-content: space-between; }
+  .selection-count { margin-left: 0; }
+  .session-table-head { position: absolute; display: block; min-height: 0; padding: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .session-row { grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 7px; padding-block: 14px; }
+  .session-row > :first-child { grid-row: 1; grid-column: 1; }
+  .session-title-cell { grid-column: 2 / 4; grid-row: 1; }
+  .session-provider { grid-row: 2; grid-column: 2; }
+  .session-row > .pill { grid-column: 4; grid-row: 1; justify-self: end; }
+  .session-row > :nth-child(5) { grid-column: 3; grid-row: 2; }
+  .session-row > :nth-child(6) { grid-column: 2 / 4; grid-row: 3; }
+  .session-remote-action { grid-column: 4; grid-row: 2 / 4; justify-content: flex-end; }
+  .session-details { margin-left: 0; }
+  .session-selection-note { align-items: start; flex-direction: column; }
+}
+
+@container (max-width: 540px) {
+  .session-manager-grid > * { --pad: 12px; }
+  .session-list-summary span { display: none; }
+  .session-search { flex-basis: 100%; }
+  .session-sort { width: 100%; justify-content: space-between; }
+  .session-sort select { height: 33px; font-size: 13px; }
+  .filter-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+  .filter-list button { font-size: 12px; min-height: 32px; padding-inline: 3px; }
+  .session-selection-toolbar, .selection-left, .select-all-box { gap: 6px; font-size: 12px; }
+  .session-selection-toolbar button, .session-selection-toolbar .session-bulk-select { padding-inline: 7px; gap: 4px; }
+  .session-selection-toolbar .detail-actions { gap: 4px; }
+  .session-remote-action .ghost-button.inline { gap: 3px; padding-inline: 5px; }
+  .session-pagination button { padding-inline: 8px; }
+}

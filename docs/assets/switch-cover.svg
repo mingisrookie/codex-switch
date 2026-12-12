@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="288" viewBox="0 0 1280 288" role="img" aria-labelledby="title desc">
+  <title id="title">ChatGPT Switch</title>
+  <desc id="desc">Windows x64 便携工具，在官方账号与自有 API 之间切换，保留本机会话。</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1=".5" x2="1" y2=".65">
+      <stop stop-color="#3336b6"/>
+      <stop offset=".56" stop-color="#5453e5"/>
+      <stop offset="1" stop-color="#7873ff"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".97" cy="1.15" r=".68">
+      <stop stop-color="#4eb9ff"/>
+      <stop offset="1" stop-color="#4eb9ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2=".25" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#dce5ff"/>
+    </linearGradient>
+    <linearGradient id="line" x2="1" y2="0">
+      <stop stop-color="#fafcff" stop-opacity="0"/>
+      <stop offset=".29" stop-color="#fafcff"/>
+      <stop offset="1" stop-color="#f6faff"/>
+    </linearGradient>
+    <linearGradient id="dim" x2="1" y2="0">
+      <stop stop-color="#c9cdff" stop-opacity="0"/>
+      <stop offset=".41" stop-color="#b7c3ff"/>
+      <stop offset="1" stop-color="#dce7ff"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="1.25" fill="#fcfeff" opacity=".18"/>
+    </pattern>
+    <clipPath id="panel"><rect width="1280" height="288" rx="26"/></clipPath>
+  </defs>
+  <g clip-path="url(#panel)">
+    <rect width="1280" height="288" fill="url(#sky)"/>
+    <rect width="1280" height="288" fill="url(#light)"/>
+    <rect x="703" width="577" height="288" fill="url(#dots)"/>
+    <g stroke="#c1d7ff" stroke-width="1.3" fill="none" opacity=".22">
+      <path d="M482 302C776 270 687 112 999 184S1348 102 1380 78"/>
+      <path d="M467 302C770 257 725 112 1004 181S1333 126 1380 87"/>
+      <path d="M447 302C775 244 760 112 1009 178S1318 150 1380 96"/>
+      <path d="M431 302C779 231 795 112 1014 175S1303 174 1380 105"/>
+      <path d="M414 302C784 218 830 112 1019 172S1288 198 1380 114"/>
+      <path d="M397 302C792 205 865 112 1024 169S1273 222 1380 123"/>
+    </g>
+    <g fill="none" stroke-width="3">
+      <path d="M692 225H822C898 225 921 63 1014 63H1300" stroke="url(#dim)"/>
+      <path d="M692 63H822C898 63 921 225 1014 225H1300" stroke="url(#line)"/>
+      <path d="M703 41H823Q874 41 904 89M703 247H823Q874 247 904 199" stroke="url(#dim)" opacity=".3" stroke-width="1.5"/>
+      <path d="M897 57L936 18Q954 0 988 0H1300M924 210L960 246Q975 261 1014 261H1300" stroke="#dae4ff" opacity=".16" stroke-width="1.5"/>
+      <circle cx="793" cy="63" r="6" stroke="#f8fbff" fill="#5357db"/>
+      <circle cx="1056" cy="225" r="6" stroke="#f9fcff" fill="#5357db"/>
+      <circle cx="1056" cy="63" r="5" stroke="#d7dfff" fill="#5357db"/>
+    </g>
+    <rect x="856" y="81" width="126" height="126" rx="36" fill="#e4efff" fill-opacity=".2" stroke="#f9faff" stroke-opacity=".22" stroke-width="2"/>
+    <rect x="865" y="90" width="108" height="108" rx="29" fill="url(#glass)"/>
+    <g fill="none" stroke="#4543dc" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M948 130H890L905 115M890 158H948L933 173"/>
+    </g>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <rect x="1120" y="31" width="64" height="64" rx="18" fill="#4144bf" stroke="#c5ceff" stroke-width="2"/>
+      <g fill="none" stroke="#eef1ff" stroke-width="3">
+        <circle cx="1152" cy="56" r="7"/>
+        <path d="M1139 77C1139 61 1165 61 1165 77"/>
+      </g>
+      <rect x="1114" y="187" width="76" height="76" rx="21" fill="#f7f9ff" opacity=".22"/>
+      <rect x="1120" y="193" width="64" height="64" rx="18" fill="url(#glass)" stroke="#ffffff" stroke-width="2"/>
+      <g fill="none" stroke="#4f50d6" stroke-width="2.8">
+        <rect x="1137" y="211" width="30" height="11" rx="3"/>
+        <rect x="1137" y="228" width="30" height="11" rx="3"/>
+        <path d="M1143 216.5h1m-1 17h1"/>
+      </g>
+    </g>
+    <g font-family="'Segoe UI', Arial, 'Microsoft YaHei', sans-serif">
+      <text x="66" y="68" fill="#d4e5ff" font-size="19" font-weight="600" letter-spacing="3">WINDOWS x64  /  PORTABLE</text>
+      <text x="62" y="158" fill="#ffffff" font-size="76" font-weight="700" letter-spacing="-3">ChatGPT Switch</text>
+      <text x="66" y="222" fill="#f2f5ff" font-size="28" font-family="Microsoft YaHei UI, Microsoft YaHei, PingFang SC, sans-serif">切换官方账号与自有 API，继续本机的对话。</text>
+    </g>
+  </g>
+</svg>

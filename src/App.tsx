@@ -1,29 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight,
-  Bug,
   Check,
   CircleAlert,
-  CloudCog,
+  Clock3,
   Database,
   Download,
   HardDriveDownload,
-  History,
-  KeyRound,
   LoaderCircle,
   LogIn,
   MessagesSquare,
   Power,
   RefreshCw,
   RotateCcw,
-  Save,
-  Settings2,
   ShieldCheck,
   Trash2,
-  UserRound,
-  Wrench,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   checkForUpdates as defaultCheckForUpdates,
@@ -63,7 +54,11 @@ import {
   type RuntimeSwitchFlow,
 } from './RuntimeSwitchProgressPanel';
 import { RuntimeCompatibilityPanel, compatibilityStatusLabel } from './RuntimeCompatibilityPanel';
+import { RuntimeCard, RuntimeOverview } from './RuntimeOverview';
+import { OperationHistoryPanel } from './OperationHistoryPanel';
+import { WorkspaceHeader, type WorkspacePage } from './WorkspaceHeader';
 import { SessionManagementPage } from './SessionManagementPage';
+import { sessionMergeBlocker } from './sessionListModel';
 import { SessionStorageManagementPage } from './SessionStorageManagementPage';
 import { SkillsManagementPage } from './SkillsManagementPage';
 import type {
@@ -77,13 +72,11 @@ import type {
   MobileContinuityStatus,
   RelayRuntimeInput,
   RuntimeKind,
-  RuntimeMetadata,
   RuntimeStatus,
   RuntimeDashboardData,
   RuntimeSwitchProgress,
   RuntimeSwitchResult,
   SessionDashboardData,
-  OperationRecord,
   SessionMutationResult,
   ShadowScanReport,
   SessionSyncProgress,
@@ -169,7 +162,7 @@ function App({
   const [checkpointCleanupFlow, setCheckpointCleanupFlow] =
     useState<CheckpointCleanupFlow | null>(null);
   const [sessionRevision, setSessionRevision] = useState(0);
-  const [activePage, setActivePage] = useState<'runtime' | 'sessions' | 'storage' | 'skills'>('runtime');
+  const [activePage, setActivePage] = useState<WorkspacePage>('runtime');
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
@@ -232,23 +225,30 @@ function App({
 
   useEffect(() => {
     let cancelled = false;
-    const requestId = ++loadRequestId.current;
-    const initialLoad = loadDashboard
-      ? loadDashboard()
-      : loadRuntimeDashboard().then((next) => ({ ...loadingDashboard(), ...next }));
-    initialLoad
-      .then((next) => {
-        if (!cancelled && requestId === loadRequestId.current) {
-          setData(next);
-          if (loadDashboard) {
-            setSessionsStale(false);
-            setBackupsStale(false);
-          }
-        }
-      })
-      .catch((reason: unknown) => {
-        if (!cancelled && requestId === loadRequestId.current) setError(operationFailure(reason));
-      });
+    const sequence = loadDashboard ? loadRequestId : runtimeRequestId;
+    const requestId = ++sequence.current;
+    const isCurrent = () => !cancelled && requestId === sequence.current;
+    async function loadInitial() {
+      if (loadDashboard) {
+        const next = await loadDashboard();
+        if (!isCurrent()) return;
+        setData(next);
+        setSessionsStale(false);
+        setBackupsStale(false);
+        return;
+      }
+      const next = await loadRuntimeDashboard();
+      if (!isCurrent()) return;
+      // A session scan or backup request may have finished before the startup read.
+      setData((current) => ({
+        ...current, ...next,
+        sessionStorage: current.sessionStorage.status === 'loading' ? next.sessionStorage : current.sessionStorage,
+        operations: current.operations.status === 'loading' ? next.operations : current.operations,
+      }));
+    }
+    void loadInitial().catch((reason: unknown) => {
+      if (isCurrent()) setError(operationFailure(reason));
+    });
     return () => { cancelled = true; };
   }, [loadDashboard, loadRuntimeDashboard]);
 
@@ -394,6 +394,7 @@ function App({
   const runtimeCompatibility = readyData(data.runtimeCompatibility);
   const runtimes = readyData(data.runtimes);
   const runtimeStatus = readyData(data.runtimeStatus);
+  const displayedStatus = runtimeRefreshPending ? null : runtimeStatus;
   const plusRuntime = useMemo(() => runtimes?.find((runtime) => runtime.kind === 'plus') ?? null, [runtimes]);
   const relayRuntime = useMemo(() => runtimes?.find((runtime) => runtime.kind === 'relay') ?? null, [runtimes]);
 
@@ -431,19 +432,14 @@ function App({
         : data.runtimeCompatibility.status === 'loading'
           ? '正在确认当前 ChatGPT/Codex 本地结构兼容性。'
           : data.runtimeCompatibility.status === 'error'
-            ? data.runtimeCompatibility.error
+            ? '本地结构兼容性检查失败，暂时无法使用此操作。'
             : !routeConfigSupported
             ? '当前 Codex Home 无法可靠解析，已阻止请求路由写入。'
             : !sessionViewSupported
-              ? runtimeCompatibility?.issues[0]?.message ?? '当前会话数据库结构未经支持验证，已阻止切换。'
+              ? '会话视图不可用，请查看下方兼容性说明。'
               : null;
-  const canSync = advancedStorageSupported
-    && !sessionsStale
-    && data.sessions.status === 'ready'
-    && data.managedSessions.status === 'ready'
-    && Boolean(sessionStorage)
-    && sessionStorage?.migrationRequired === false
-    && sessionStorage.status !== 'reviewRequired';
+  const mergeBlocker = sessionMergeBlocker(data, sessionsStale);
+  const canSync = mergeBlocker === null;
   const canMutateSessions = advancedStorageSupported
     && data.managedSessions.status === 'ready';
   const canRestoreBackup = !backupsStale && data.backups.status === 'ready';
@@ -1087,6 +1083,7 @@ function App({
   }
 
   const domainErrors = dashboardErrors(data);
+  const navigationBlocked = Boolean(switchFlow || continuityCloseChoice || pendingConfirmation || relayEditorOpen);
   const updateVisible = Boolean(
     updateResult?.updateAvailable && dismissedUpdateVersion !== updateResult.latestVersion,
   );
@@ -1105,39 +1102,20 @@ function App({
       inert={switchFlow ? true : undefined}
       aria-hidden={switchFlow ? true : undefined}
     >
-      <header className="topbar">
-        <div className="brand-lockup">
-          <span className="brand-mark"><ArrowLeftRight aria-hidden="true" /></span>
-          <span><strong>CHATGPT SWITCH</strong><small>LOCAL CONTROL SURFACE</small></span>
-        </div>
-        <nav className="topbar-tabs" aria-label="主导航">
-          <button disabled={exclusiveBusy} aria-current={activePage === 'runtime' ? 'page' : undefined} className={`topbar-tab ${activePage === 'runtime' ? 'active' : ''}`} onClick={() => setActivePage('runtime')}><Zap aria-hidden="true" />运行态</button>
-          <button disabled={exclusiveBusy} aria-current={activePage === 'sessions' ? 'page' : undefined} className={`topbar-tab ${activePage === 'sessions' ? 'active' : ''}`} onClick={() => setActivePage('sessions')}><MessagesSquare aria-hidden="true" />会话</button>
-          <button disabled={exclusiveBusy} aria-current={activePage === 'storage' ? 'page' : undefined} className={`topbar-tab ${activePage === 'storage' ? 'active' : ''}`} onClick={() => setActivePage('storage')}><Database aria-hidden="true" />高级存储</button>
-          <button disabled={exclusiveBusy} aria-current={activePage === 'skills' ? 'page' : undefined} className={`topbar-tab ${activePage === 'skills' ? 'active' : ''}`} onClick={() => setActivePage('skills')}><Wrench aria-hidden="true" />技能</button>
-        </nav>
-        <div className="topbar-actions">
-          <span className="topbar-version" aria-live="polite">{versionStatus}</span>
-          <button className="ghost-button" onClick={() => void runUpdateCheck(true)} disabled={updateChecking || exclusiveBusy}>
-            {updateChecking ? <LoaderCircle className="button-icon spin" aria-hidden="true" /> : <Download className="button-icon" aria-hidden="true" />}
-            {updateChecking ? '检查中' : updateInstalling ? '更新中' : '检查更新'}
-          </button>
-          <button
-            className="ghost-button"
-            aria-expanded={diagnosticPanelOpen}
-            aria-controls="diagnostic-panel"
-            onClick={() => {
-              if (!diagnosticBusy) setDiagnosticPanelOpen((current) => !current);
-            }}
-            disabled={diagnosticBusy}
-          >
-            <Bug className="button-icon" aria-hidden="true" />诊断
-          </button>
-          {activePage !== 'skills' ? <button className="ghost-button" onClick={() => {
-            handleManualRefresh();
-          }} disabled={exclusiveBusy}><RefreshCw className="button-icon" aria-hidden="true" />刷新</button> : null}
-        </div>
-      </header>
+      <WorkspaceHeader
+        page={activePage}
+        onChange={setActivePage}
+        busy={exclusiveBusy}
+        jumpBlocked={navigationBlocked}
+        version={versionStatus}
+        checking={updateChecking}
+        installing={updateInstalling}
+        onCheck={() => void runUpdateCheck(true)}
+        diagnosticOpen={diagnosticPanelOpen}
+        diagnosticBusy={diagnosticBusy}
+        onDiagnostic={() => { if (!diagnosticBusy) setDiagnosticPanelOpen((current) => !current); }}
+        onRefresh={handleManualRefresh}
+      />
 
       {diagnosticPanelOpen ? (
         <DiagnosticPanel
@@ -1222,78 +1200,71 @@ function App({
       ) : null}
       {activePage === 'runtime' ? (
         <section className="runtime-page">
-          <header className="runtime-intro">
-            <div className="runtime-intro-copy">
-              <p className="eyebrow">LOCAL RUNTIME / CONTROL 01</p>
-              <h1><span>ChatGPT</span><ArrowLeftRight aria-hidden="true" /><span>API Relay</span></h1>
-              <p className="runtime-intro-lede">
-                只切换本机请求路由，不改写现有登录文件。默认使用兼容性更高的 HTTP Responses；
-                保存或切换成功不代表中转服务、模型或 WebSocket 已连通，实际可用性由下一次请求确认。
-              </p>
-            </div>
-            <dl className="runtime-readout" aria-label="当前扫描摘要">
-              <div><dt>AUTH</dt><dd>{runtimeStatus?.authMode ?? authStatusLabel(data.codexHome)}</dd></div>
-              <div><dt>RUNTIMES</dt><dd>{runtimes ? runtimes.length : statusLabel(data.runtimes)}</dd></div>
-              <div><dt>THREADS</dt><dd>{threadCount}</dd></div>
-              <div><dt>JSONL</dt><dd>{jsonlCount}</dd></div>
-            </dl>
-          </header>
-
           {codexHome && (!officialAuthReady || !codexHome.configToml.exists) ? (
-            <section className="home-setup-notice" aria-label="Account 尚未就绪">
+            <section className="home-setup-notice" aria-label="官方账号尚未就绪">
               <LogIn aria-hidden="true" />
               <div>
-                <p className="eyebrow">ACCOUNT SETUP</p>
-                <h2>Account 需要官方登录；中转站仍可直接使用</h2>
-                <p>未检测到完整的 Account 运行态。配置或切换 Relay 不会创建、覆盖 auth.json。</p>
+                <h2>{officialAuthReady ? '尚未找到本机 config.toml' : '尚未识别 ChatGPT 官方登录'}</h2>
+                <p>
+                  {officialAuthReady ? '已识别登录信息，请在客户端生成配置后刷新。' : '保存账号前，请先在 ChatGPT 完成登录。'}
+                  {canConfigureRelay && '可以先配置中转站，这不会创建、覆盖 auth.json。'}
+                </p>
               </div>
-              <button className="ghost-button" onClick={handleManualRefresh} disabled={exclusiveBusy}>
-                <RefreshCw className="button-icon" aria-hidden="true" />
-                刷新
-              </button>
             </section>
           ) : null}
 
-          <RuntimeCompatibilityPanel state={data.runtimeCompatibility} />
-
           <section className="runtime-grid" aria-label="运行态">
+            <RuntimeOverview state={data.runtimeStatus} runtimes={data.runtimes} refreshing={runtimeRefreshPending}
+              navigationDisabled={exclusiveBusy || navigationBlocked} />
             <RuntimeCard
-              title="ChatGPT 账号态" kind="plus" description="官方登录不变，使用 OpenAI 请求端。"
-              runtime={plusRuntime} runtimeStatus={runtimeStatus} baseUrlFallback="本机 ChatGPT 登录态"
-              runtimeDomainStatus={data.runtimes.status} runtimeStatusDomainStatus={data.runtimeStatus.status}
+              title="ChatGPT 账号态" kind="plus"
+              runtime={plusRuntime} runtimeStatus={displayedStatus}
+              runtimeDomainStatus={data.runtimes.status} runtimeStatusDomainStatus={runtimeRefreshPending ? 'loading' : data.runtimeStatus.status}
               onPrimary={() => void handleImportPlus()} primaryAction="保存当前账号态"
               onSwitch={(trigger) => void handleSwitch('plus', '切换 ChatGPT 账号', trigger)}
-              switchAction={isExactRuntime(runtimeStatus, 'plus') ? '当前为 ChatGPT 账号' : runtimeStatus?.activeRuntimeId === 'plus' ? '重新应用 ChatGPT 账号' : '切换到 ChatGPT 账号'}
+              switchAction={isExactRuntime(displayedStatus, 'plus') ? '当前为 ChatGPT 账号' : displayedStatus?.activeRuntimeId === 'plus' ? '重新应用 ChatGPT 账号' : '切换到 ChatGPT 账号'}
               primaryDisabled={exclusiveBusy || !canImportAccount}
-              primaryHelp={!canImportAccount && !exclusiveBusy ? '保存 Account 槽位需要现有官方登录与 config.toml。' : null}
+              primaryHelp={!canImportAccount && !exclusiveBusy && data.runtimes.status === 'ready' ? '保存账号需要官方登录和本机 config.toml。' : null}
               switchDisabled={exclusiveBusy || !canSwitchAccount || !plusRuntime || isExactRuntime(runtimeStatus, 'plus')}
-              switchHelp={!plusRuntime
-                ? '先在已登录状态保存 Account 槽位。'
+              switchHelp={data.runtimes.status !== 'ready' ? runtimeGateHelp : !plusRuntime
+                ? canImportAccount ? '保存当前账号后即可切换。' : null
                 : !officialAuthReady
-                  ? '切换到 Account 前需要先在 ChatGPT 完成官方登录。'
+                  ? '切换账号前，请先在 ChatGPT 完成官方登录。'
                   : runtimeGateHelp}
             />
             <RuntimeCard
-              title="API 中转站态" kind="relay" description="Bearer Key + Responses API；HTTP 默认，WSS 仅显式启用。"
-              runtime={relayRuntime} runtimeStatus={runtimeStatus} baseUrlFallback="尚未配置"
-              runtimeDomainStatus={data.runtimes.status} runtimeStatusDomainStatus={data.runtimeStatus.status}
+              title="API 中转站态" kind="relay"
+              runtime={relayRuntime} runtimeStatus={displayedStatus}
+              runtimeDomainStatus={data.runtimes.status} runtimeStatusDomainStatus={runtimeRefreshPending ? 'loading' : data.runtimeStatus.status}
               onPrimary={() => { setRelaySubmitError(null); setRelayEditorOpen(true); }} primaryAction="配置中转站"
               onSwitch={(trigger) => void handleSwitch('relay', '切换中转站', trigger)}
-              switchAction={isExactRuntime(runtimeStatus, 'relay') ? '当前为中转站' : runtimeStatus?.activeRuntimeId === 'relay' ? '重新应用中转站' : '切换到中转站'}
+              switchAction={isExactRuntime(displayedStatus, 'relay') ? '当前为中转站' : displayedStatus?.activeRuntimeId === 'relay' ? '重新应用中转站' : '切换到中转站'}
               primaryDisabled={exclusiveBusy || !canConfigureRelay}
               primaryHelp={!canConfigureRelay && !exclusiveBusy ? runtimeGateHelp ?? '运行态存储尚未就绪。' : null}
               switchDisabled={exclusiveBusy || !canSwitchRelay || !relayRuntime || isExactRuntime(runtimeStatus, 'relay')}
-              switchHelp={!relayRuntime ? '先配置中转站。' : runtimeGateHelp}
+              switchHelp={canConfigureRelay && !relayRuntime ? '保存地址、模型和 API Key 后即可切换。' : runtimeGateHelp}
             />
           </section>
+
+          {relayEditorOpen ? (
+            <RelayRuntimeDialog
+              runtime={relayRuntime} fallbackModel={plusRuntime?.model ?? ''} busy={exclusiveBusy}
+              submitError={relaySubmitError}
+              onCancel={() => { setRelaySubmitError(null); setRelayEditorOpen(false); }} onSave={handleSaveRelay}
+            />
+          ) : null}
+
+          <div className="runtime-insights">
+            <RuntimeCompatibilityPanel state={data.runtimeCompatibility} />
+            <OperationHistoryPanel state={data.operations} />
+          </div>
 
           {mobileContinuity?.noticePending ? (
             <section className="home-setup-notice mobile-continuity-notice" aria-label="Relay 会话视图已启用">
               <MessagesSquare aria-hidden="true" />
               <div>
-                <p className="eyebrow">CANONICAL VIEW</p>
-                <h2>Relay 与 Account 共用 canonical 会话正文</h2>
-                <p>切回 Account 时只提升 SQLite 视图，不复制或改写 JSONL。</p>
+                <h2>中转站与官方账号共用本机会话</h2>
+                <p>切回官方账号时只更新会话索引，不复制或改写 JSONL。</p>
               </div>
               <button
                 className="ghost-button"
@@ -1305,15 +1276,11 @@ function App({
             </section>
           ) : null}
 
-          {relayEditorOpen ? (
-            <RelayRuntimeDialog
-              runtime={relayRuntime} fallbackModel={plusRuntime?.model ?? ''} busy={exclusiveBusy}
-              submitError={relaySubmitError}
-              onCancel={() => { setRelaySubmitError(null); setRelayEditorOpen(false); }} onSave={handleSaveRelay}
-            />
-          ) : null}
-
-          <section className="runtime-operations" aria-label="数据与恢复">
+          <div className="route-section-heading">
+            <h2>数据与恢复</h2>
+            <span><ShieldCheck aria-hidden="true" />切换时保留本机的官方登录文件</span>
+          </div>
+          <section id="workspace-maintenance" tabIndex={-1} className="runtime-operations" aria-label="数据与恢复">
             <SessionStoragePanel
               state={data.sessionStorage}
               scanning={storageScanning}
@@ -1322,20 +1289,20 @@ function App({
             <aside className="detail-panel session-panel mobile-continuity-panel" aria-label="Relay 会话视图">
               <div className="card-title-row">
                 <MessagesSquare className="section-icon" aria-hidden="true" />
-                <div><p className="eyebrow">CANONICAL VIEW</p><h2>Relay 会话视图</h2></div>
+                <div><p className="eyebrow">CANONICAL VIEW</p><h2>中转站会话视图</h2></div>
               </div>
               {mobileContinuity ? (
                 <>
                   <div className="continuity-stats">
                     <strong>{mobileContinuity.queued + mobileContinuity.publishing}<span>待加入视图</span></strong>
-                    <strong>{mobileContinuity.remotePublished}<span>Account 视图</span></strong>
+                    <strong>{mobileContinuity.remotePublished}<span>账号视图</span></strong>
                     <strong>{mobileContinuity.partial}<span>兼容状态</span></strong>
                     <strong>{mobileContinuity.conflict + mobileContinuity.needsManual}<span>需处理</span></strong>
                   </div>
                   <p className="continuity-copy">
                     {mobileContinuity.enabled
-                      ? '已开启：显式加入 Account 视图时只更新数据库引用。'
-                      : '已关闭：保留已有状态，不会恢复旧 provider 正文复制。'}
+                      ? '可以手动将会话加入账号视图，操作只更新数据库引用。'
+                      : '已暂停加入账号视图。现有记录会保留，原始会话内容不变。'}
                   </p>
                   <button
                     className="ghost-button full"
@@ -1353,10 +1320,10 @@ function App({
             <aside className="detail-panel session-panel" aria-label="会话合并与修复">
               <div className="card-title-row"><Database className="section-icon" aria-hidden="true" /><div><p className="eyebrow">CANONICAL MERGE</p><h2>会话合并与修复</h2></div></div>
               <div className="sync-stats"><strong>{threadCount}<span>threads</span></strong><strong>{jsonlCount}<span>JSONL</span></strong></div>
-              <p className="continuity-copy">{sessionStorage?.migrationRequired === false ? '仅合并缺失、相同或完整延续的会话。' : '完成 v0.3 前台迁移后可用；旧完全同步已停用。'}</p>
+              <p className="continuity-copy">{mergeBlocker ?? '仅合并缺失、相同或完整延续的会话。'}</p>
               <button className="primary-button full" onClick={handleSyncSessions} disabled={exclusiveBusy || !canSync}><RefreshCw className="button-icon" aria-hidden="true" />会话合并与修复</button>
             </aside>
-            <SafetyPanel data={data} sessionsStale={sessionsStale} backupsStale={backupsStale} />
+            <SafetyPanel data={data} runtimePending={runtimeRefreshPending} sessionsStale={sessionsStale} backupsStale={backupsStale} />
             <BackupRecoveryPanel
               state={data.backups}
               storage={data.backupStorage}
@@ -1373,7 +1340,6 @@ function App({
               onRestore={handleRestoreBackup}
               onDelete={handleDeleteBackup}
             />
-            <OperationHistoryPanel state={data.operations} />
           </section>
         </section>
       ) : activePage === 'sessions' && sessionsStale ? (
@@ -1385,7 +1351,7 @@ function App({
       ) : activePage === 'sessions' && managedSessions ? (
         <SessionManagementPage
           inventory={managedSessions} busy={exclusiveBusy}
-          syncDisabled={!canSync} mutationDisabled={!canMutateSessions}
+          syncDisabled={!canSync} syncHint={mergeBlocker} mutationDisabled={!canMutateSessions}
           onSync={() => void handleSyncSessions()}
           onRestoreVisible={handleRestoreSessionsVisible}
           mobileContinuity={mobileContinuity}
@@ -1529,62 +1495,14 @@ function InlineConfirmation({
   );
 }
 
-function RuntimeCard({
-  title, kind, description, runtime, runtimeStatus, baseUrlFallback, primaryAction, switchAction,
-  runtimeDomainStatus, runtimeStatusDomainStatus, onPrimary, onSwitch,
-  primaryDisabled, switchDisabled, primaryHelp, switchHelp,
-}: {
-  title: string; kind: RuntimeKind; description: string; runtime: RuntimeMetadata | null;
-  runtimeStatus: RuntimeStatus | null; baseUrlFallback: string; primaryAction: string; switchAction: string;
-  runtimeDomainStatus: DomainState<RuntimeMetadata[]>['status'];
-  runtimeStatusDomainStatus: DomainState<RuntimeStatus>['status'];
-  onPrimary: () => void; onSwitch: (trigger?: HTMLElement) => void;
-  primaryDisabled: boolean; switchDisabled: boolean;
-  primaryHelp?: string | null; switchHelp?: string | null;
-}) {
-  const savedState = runtimeDomainStatus === 'ready'
-    ? runtime ? '已保存' : '未保存'
-    : domainStatusText(runtimeDomainStatus);
-  const activeState = runtimeStatusDomainStatus !== 'ready'
-    ? domainStatusText(runtimeStatusDomainStatus)
-    : !runtimeStatus ? '未检测到' : runtimeStatus.activeRuntimeId === kind
-    ? runtimeStatus.confidence === 'exact' ? '当前运行' : '模式匹配'
-    : '非当前';
-  const runtimeDetailUnavailable = runtimeDomainStatus !== 'ready';
-  const RuntimeIcon = kind === 'plus' ? UserRound : KeyRound;
-  return (
-    <article className={`runtime-card ${runtime?.kind ?? 'empty'}`} aria-label={title} tabIndex={-1}>
-      <div className="runtime-card-head">
-        <div className="card-title-row"><RuntimeIcon className="section-icon" aria-hidden="true" /><div><p className="eyebrow">{kind === 'plus' ? 'ACCOUNT' : 'RELAY'}</p><h2>{title}</h2></div></div>
-        <span className="runtime-card-index" aria-hidden="true">{kind === 'plus' ? '01' : '02'}</span>
-      </div>
-      <p className="runtime-description">{description}</p>
-      <div className="runtime-state-grid">
-        <span className={stateClass(savedState)}>{savedState}</span>
-        <span className={stateClass(activeState)}>{activeState}</span>
-      </div>
-      <dl className="meta-list">
-        <div><dt>Base URL</dt><dd>{runtimeDetailUnavailable ? domainStatusText(runtimeDomainStatus) : runtime?.baseUrl ?? baseUrlFallback}</dd></div>
-        <div><dt>模型</dt><dd>{runtimeDetailUnavailable ? domainStatusText(runtimeDomainStatus) : runtime?.model ?? '跟随当前 ChatGPT 配置'}</dd></div>
-        {kind === 'relay' ? <div><dt>传输</dt><dd>{runtimeDetailUnavailable ? domainStatusText(runtimeDomainStatus) : relayTransportLabel(runtime?.relayTransport)}</dd></div> : null}
-      </dl>
-      <div className="runtime-actions">
-        <button className="ghost-button inline" onClick={onPrimary} disabled={primaryDisabled}>{kind === 'plus' ? <Save className="button-icon" aria-hidden="true" /> : <Settings2 className="button-icon" aria-hidden="true" />}{primaryAction}</button>
-        <button className="switch-button" onClick={(event) => onSwitch(event?.currentTarget)} disabled={switchDisabled}><ArrowLeftRight className="button-icon" aria-hidden="true" />{switchAction}</button>
-      </div>
-      {primaryDisabled && primaryHelp ? <p className="runtime-action-help">{primaryHelp}</p> : null}
-      {switchDisabled && switchHelp ? <p className="runtime-action-help">{switchHelp}</p> : null}
-      <p className="runtime-switch-note"><Power aria-hidden="true" />{kind === 'relay' ? '成功仅表示本地路由已应用；服务连通性由下一次实际请求确认' : '任务执行器会安全关闭，并在成功后自动打开 ChatGPT'}</p>
-    </article>
-  );
-}
-
 function SafetyPanel({
   data,
+  runtimePending,
   sessionsStale,
   backupsStale,
 }: {
   data: DashboardData;
+  runtimePending: boolean;
   sessionsStale: boolean;
   backupsStale: boolean;
 }) {
@@ -1609,8 +1527,8 @@ function SafetyPanel({
         label={`ChatGPT 数据文件：${homeState}`}
       />
       <SafetyLine
-        state={data.runtimeStatus.status === 'loading' ? 'pending' : data.runtimeStatus.status === 'error' ? 'error' : status?.confidence === 'exact' ? 'ok' : 'warning'}
-        label={`运行态检测：${status?.confidence ?? statusLabel(data.runtimeStatus)}`}
+        state={runtimePending || data.runtimeStatus.status === 'loading' ? 'pending' : data.runtimeStatus.status === 'error' ? 'error' : status?.confidence === 'exact' ? 'ok' : 'warning'}
+        label={`运行态检测：${runtimePending ? '检测中' : status ? { exact: '精确匹配', mode: '仅匹配模式', unknown: '未识别' }[status.confidence] : statusLabel(data.runtimeStatus)}`}
       />
       <SafetyLine
         state={data.runtimeCompatibility.status === 'loading'
@@ -1696,7 +1614,7 @@ function SessionStoragePanel({
           </p>
         </>
       ) : (
-        <p className="continuity-copy">尚未执行 v0.3 Shadow 扫描；扫描只生成脱敏分类报告。</p>
+        <p className="continuity-copy">尚无扫描结果。扫描只生成脱敏报告，不会更改会话。</p>
       )}
       <button className="ghost-button full" onClick={onScan} disabled={scanning}>
         {scanning
@@ -1753,7 +1671,7 @@ function BackupRecoveryPanel({
   const storageStatus = storage.status === 'ready' ? storage.data : null;
   const cleanupRunning = cleanupFlow?.status === 'running';
   return (
-    <aside className="detail-panel backup-panel" aria-label="备份与恢复">
+    <aside id="workspace-backups" tabIndex={-1} className="detail-panel backup-panel" aria-label="备份与恢复">
       <div className="card-title-row"><RotateCcw className="section-icon" aria-hidden="true" /><div><p className="eyebrow">SNAPSHOTS</p><h2>备份与恢复</h2></div></div>
       <p className="runtime-description">已验证完整备份会持续保留，可逐份恢复或删除</p>
       <button className="primary-button full backup-create-button" onClick={onCreate} disabled={createDisabled}>
@@ -1925,25 +1843,6 @@ function CheckpointCleanupProgress({ flow }: { flow: CheckpointCleanupFlow }) {
   );
 }
 
-function OperationHistoryPanel({ state }: { state: DomainState<OperationRecord[]> }) {
-  return (
-    <aside className="detail-panel operation-history-panel" aria-label="操作历史">
-      <div className="card-title-row"><History className="section-icon" aria-hidden="true" /><div><p className="eyebrow">LOCAL AUDIT</p><h2>操作历史</h2></div></div>
-      {state.status === 'error' ? <p className="empty-state" role="alert">{state.error}</p>
-        : state.status === 'loading' ? <p className="empty-state">操作历史加载中...</p>
-        : state.data.length === 0 ? <p className="empty-state">暂无操作记录。</p>
-        : <div className="operation-history-list">
-          {state.data.slice(0, 10).map((record) => <article className={`operation-history-row ${record.status}`} key={`${record.operationId}-${record.completedAtMs}`}>
-            <div><strong>{operationActionLabel(record.action)}</strong><span>{operationStatusLabel(record.status)}</span></div>
-            <code>{record.operationId}</code>
-            <time>{formatTime(record.completedAtMs)}</time>
-            {record.backupDirs.map((path) => <p className="backup-path" title={path} key={path}>{path}</p>)}
-          </article>)}
-        </div>}
-    </aside>
-  );
-}
-
 function SafetyLine({
   state,
   label,
@@ -1951,8 +1850,8 @@ function SafetyLine({
   state: 'ok' | 'pending' | 'warning' | 'error';
   label: string;
 }) {
-  const Icon = state === 'ok' ? Check : state === 'pending' ? LoaderCircle : CircleAlert;
-  return <div className={`safety-line ${state}`}><Icon className={state === 'pending' ? 'spin' : ''} aria-hidden="true" /><strong>{label}</strong></div>;
+  const Icon = state === 'ok' ? Check : state === 'pending' ? Clock3 : CircleAlert;
+  return <div className={`safety-line ${state}`}><Icon aria-hidden="true" /><strong>{label}</strong></div>;
 }
 
 function DomainPlaceholder<T>({ state }: { state: DomainState<T> }) {
@@ -1978,47 +1877,6 @@ function statusLabel<T>(state: DomainState<T>) {
   if (state.status === 'loading') return '扫描中';
   if (state.status === 'error') return '不可用';
   return '就绪';
-}
-
-function domainStatusText(status: DomainState<unknown>['status']) {
-  if (status === 'loading') return '扫描中';
-  if (status === 'error') return '不可用';
-  return '就绪';
-}
-
-function authStatusLabel(state: DashboardData['codexHome']) {
-  if (state.status !== 'ready') return statusLabel(state);
-  if (!state.data.authJson.exists) return '缺失';
-  return state.data.authSummary?.authMode ?? '未检测到';
-}
-
-function relayTransportLabel(transport?: RuntimeMetadata['relayTransport']) {
-  return transport === 'websocket' ? 'Responses WebSocket' : 'HTTP Responses';
-}
-
-function stateClass(label: string) {
-  if (['已保存', '当前运行', '已验证'].includes(label)) return 'state-ok';
-  if (['未保存', '不可用', '缺失'].includes(label)) return 'state-missing';
-  return 'state-neutral';
-}
-
-function operationActionLabel(action: OperationRecord['action']) {
-  const labels: Record<OperationRecord['action'], string> = {
-    importAccount: '保存账号态', saveRelay: '保存中转站', verifyRelay: '验证中转站',
-    switchRuntime: '切换运行态', incrementalSync: '增量会话同步',
-    syncSessions: '会话合并与修复', deleteSessions: '删除会话',
-    restoreVisibility: '恢复会话可见', restoreBackup: '恢复备份', createBackup: '创建完整备份',
-    deleteBackup: '删除恢复点', cleanupCheckpoints: '清理自动检查点',
-    installSkill: '安装技能', configureSkill: '配置技能',
-  };
-  return labels[action];
-}
-
-function operationStatusLabel(status: OperationRecord['status']) {
-  const labels: Record<OperationRecord['status'], string> = {
-    succeeded: '成功', failed: '失败', rolledBack: '已回滚', rollbackFailed: '回滚失败',
-  };
-  return labels[status];
 }
 
 function dashboardErrors(data: DashboardData) {

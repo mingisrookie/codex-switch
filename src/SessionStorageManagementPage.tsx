@@ -666,7 +666,6 @@ export function SessionStorageManagementPage({
     <section className="storage-management-page" hidden={!active} aria-label="高级存储管理">
       <header className="storage-management-hero">
         <div>
-          <p className="eyebrow">ADVANCED STORAGE / CONTROL 03</p>
           <h1>高级存储与恢复实验室</h1>
           <p>扫描与排查保持只读；迁移、冲突、离线清理和降级仅在当前客户端结构通过兼容性检查后开放。</p>
         </div>

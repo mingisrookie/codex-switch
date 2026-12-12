@@ -183,6 +183,14 @@ export function RuntimeSwitchProgressPanel({
     .reverse()
     .find((event) => phaseIndexes.has(event.phase) || event.phase === 'rollingBack');
   const currentIndex = latestWorkingEvent ? phaseIndexes.get(latestWorkingEvent.phase) ?? -1 : -1;
+  // Only move the scroll region when the step or result changes, never on timer ticks.
+  useEffect(() => {
+    const selector = flow.status === 'running' ? '[aria-current="step"]' : '.switch-terminal-card';
+    dialogRef.current?.querySelector<HTMLElement>(selector)?.scrollIntoView?.({
+      block: flow.status === 'running' ? 'nearest' : 'start',
+    });
+  }, [currentIndex, flow.status]);
+
   const elapsedUntil = flow.completedAtMs ?? now;
   const elapsedSeconds = Math.max(0, (elapsedUntil - flow.startedAtMs) / 1000);
   const targetLabel = flow.target === 'plus' ? 'ChatGPT 账号态' : 'API 中转站态';
@@ -220,13 +228,9 @@ export function RuntimeSwitchProgressPanel({
       >
         <SwitchLiveStatus message={liveStatus} />
         <header className="switch-task-header">
-          <div className="switch-task-kicker">
-            <span>任务执行器</span>
-            <span>Runtime handoff</span>
-          </div>
           <div className="switch-task-title-row">
             <div>
-              <p className="eyebrow">{flow.status === 'running' ? 'SWITCH IN PROGRESS' : 'SWITCH RECEIPT'}</p>
+              <p className="eyebrow">{flow.status === 'running' ? '正在切换请求路由' : '切换结果'}</p>
               <h2 id="switch-task-title" ref={headingRef} tabIndex={-1}>
                 {flow.status === 'running' ? `正在切换到 ${targetLabel}` : `切换到 ${targetLabel}`}
               </h2>

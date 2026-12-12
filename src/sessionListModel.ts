@@ -1,6 +1,6 @@
-import type { ManagedSessionRecord } from './types';
+import type { DashboardData, ManagedSessionRecord } from './types';
 
-export type SessionScopeFilter = 'all' | 'visible' | 'archived' | 'current' | 'shared';
+export type SessionScopeFilter = 'all' | 'visible' | 'archived' | 'restorable' | 'current' | 'shared';
 export type SessionSort = 'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc';
 
 export type SessionListEntry = {
@@ -54,6 +54,35 @@ export function sortSessionIndex(index: readonly SessionListEntry[], sort: Sessi
   });
 }
 
+export function canRestoreVisible(session: ManagedSessionRecord) {
+  return Boolean(session.archived && session.current?.archived);
+}
+
+// Keep the reason shown on both pages tied to the same merge prerequisites.
+// Restoring an archived session does not require the independent storage scan.
+export function sessionMergeBlocker(
+  { runtimeCompatibility, sessionStorage, sessions, managedSessions }: Pick<DashboardData,
+    'runtimeCompatibility' | 'sessionStorage' | 'sessions' | 'managedSessions'>,
+  stale: boolean,
+): string | null {
+  if (runtimeCompatibility.status === 'loading') return '正在检查本机结构，暂时无法合并或恢复。';
+  if (runtimeCompatibility.status === 'error') return '兼容性检查失败，请在运行态页刷新后重试。';
+  if (runtimeCompatibility.data.advancedStorage !== 'supported') {
+    return runtimeCompatibility.data.stateDatabase === 'absent'
+      ? '本机尚未生成会话数据库，暂时无法合并或恢复。'
+      : '高级存储写入已停用，请查看运行态页的兼容性检查。';
+  }
+  if (sessionStorage.status === 'error') return '存储报告读取失败，请刷新后重试。';
+  if (sessionStorage.status === 'loading') return '正在读取最近的存储报告。';
+  if (!sessionStorage.data) return '尚无存储报告，请到“高级存储”重新扫描。';
+  if (sessionStorage.data.status === 'reviewRequired') return '合并前请到“高级存储”查看待复核问题。';
+  if (sessionStorage.data.migrationRequired !== false) return '合并前请到“高级存储”完成会话迁移。';
+  if (stale) return '请打开“会话”页刷新清单后再合并。';
+  if (sessions.status === 'error' || managedSessions.status === 'error') return '合并所需的清单读取失败，请在会话页刷新。';
+  if (sessions.status !== 'ready' || managedSessions.status !== 'ready') return '请在“会话”页加载清单后再合并。';
+  return null;
+}
+
 export function filterSessionIndex(
   index: readonly SessionListEntry[],
   filter: SessionScopeFilter,
@@ -63,6 +92,7 @@ export function filterSessionIndex(
   return index.filter(({ session, searchText }) => {
     if (filter === 'visible' && session.archived) return false;
     if (filter === 'archived' && !session.archived) return false;
+    if (filter === 'restorable' && !canRestoreVisible(session)) return false;
     if (filter === 'current' && session.scope !== 'current' && session.scope !== 'both') return false;
     if (filter === 'shared' && session.scope !== 'shared' && session.scope !== 'both') return false;
     return !needle || searchText.includes(needle);

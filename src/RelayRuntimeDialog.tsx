@@ -30,8 +30,8 @@ export function RelayRuntimeDialog({ runtime, fallbackModel, busy, submitError, 
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    headingRef.current?.scrollIntoView?.({ block: 'nearest' });
-    headingRef.current?.focus();
+    headingRef.current?.closest('section')?.scrollIntoView?.({ block: 'start' });
+    headingRef.current?.focus({ preventScroll: true });
     return () => {
       window.requestAnimationFrame(() => previousFocus?.focus());
     };
@@ -126,6 +126,17 @@ export function RelayRuntimeDialog({ runtime, fallbackModel, busy, submitError, 
             <span>模型</span>
             <input aria-label="模型" value={model} onChange={(event) => setModel(event.target.value)} />
           </label>
+          <label className="form-field">
+            <span>API Key</span>
+            <input
+              aria-label="API Key"
+              type="password"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              autoComplete="new-password"
+              placeholder={runtime ? '留空则保留已加密保存的 Key' : '首次配置必填'}
+            />
+          </label>
           <fieldset className="relay-transport-fieldset">
             <legend>传输方式</legend>
             <label className={`relay-transport-option ${transport === 'http' ? 'selected' : ''}`}>
@@ -155,17 +166,6 @@ export function RelayRuntimeDialog({ runtime, fallbackModel, busy, submitError, 
               </span>
             </label>
           </fieldset>
-          <label className="form-field">
-            <span>API Key</span>
-            <input
-              aria-label="API Key"
-              type="password"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              autoComplete="new-password"
-              placeholder={runtime ? '留空则保留已加密保存的 Key' : '首次配置必填'}
-            />
-          </label>
           {visibleError ? <p className="form-error" id="relay-config-error" role="alert">{visibleError}</p> : null}
           {recoveryHint ? <p className="runtime-action-help">{recoveryHint}</p> : null}
           {!localError && submitError?.operationId ? (

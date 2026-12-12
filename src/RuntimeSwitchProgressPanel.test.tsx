@@ -77,6 +77,29 @@ function renderPanel(
 }
 
 describe('RuntimeSwitchProgressPanel', () => {
+  it('brings the terminal guidance into view without scrolling again on every clock tick', () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
+    try {
+      const flow: RuntimeSwitchFlow = {
+        status: 'running', target: 'plus', startedAtMs: 100, events: [event('validatingOfficialAuth', 110)],
+      };
+      const panel = renderPanel(flow);
+      expect(scroll.mock.contexts[0]).toBe(document.querySelector('[aria-current="step"]'));
+      panel.rerender(<RuntimeSwitchProgressPanel flow={flow} now={1500} onClose={vi.fn()} onRetryLaunch={vi.fn()} />);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      panel.rerender(<RuntimeSwitchProgressPanel flow={{ ...flow, status: 'failed', completedAtMs: 1510 }}
+        now={1510} onClose={vi.fn()} onRetryLaunch={vi.fn()} />);
+      expect(scroll).toHaveBeenCalledTimes(2);
+      expect(scroll.mock.contexts[1]).toBe(screen.getByRole('alert'));
+      expect(document.activeElement).toBe(screen.getByRole('heading'));
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
   it('renders one modal task overlay with a real current phase and elapsed time', () => {
     const flow: RuntimeSwitchFlow = {
       status: 'running',

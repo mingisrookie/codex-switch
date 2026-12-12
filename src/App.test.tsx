@@ -651,8 +651,149 @@ describe('App release-hardening UI', () => {
     expect(within(relay).getByText('当前运行')).toBeTruthy();
     expect(within(relay).queryByText('已验证')).toBeNull();
     expect((within(relay).getByRole('button', { name: '当前为中转站' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getAllByText(/任务执行器会安全关闭，并在成功后自动打开 ChatGPT/)).toHaveLength(1);
-    expect(within(relay).getByText(/成功仅表示本地路由已应用/)).toBeTruthy();
+    expect(within(account).getByText('切换时会安全关闭并重新打开 ChatGPT')).toBeTruthy();
+    expect(within(relay).getByText('切换会重启 ChatGPT，连通性以下次请求为准')).toBeTruthy();
+  });
+
+  it('only attributes saved model and transport to an exact local route', async () => {
+    const data = dashboardData();
+    if (data.runtimeStatus.status !== 'ready') throw new Error('missing status');
+    const view = render(<App loadDashboard={async () => data} />);
+    const overview = within(await screen.findByRole('region', { name: '当前请求路由' }));
+    await overview.findByRole('heading', { name: 'API 中转站', level: 1 });
+    const relayLink = overview.getByRole('button', { name: '定位 API 中转站配置' });
+    const accountLink = overview.getByRole('button', { name: '定位 ChatGPT 账号配置' });
+    expect(relayLink.getAttribute('aria-current')).toBe('true');
+    expect(accountLink.hasAttribute('aria-current')).toBe(false);
+    fireEvent.click(accountLink);
+    expect(document.activeElement).toBe(screen.getByRole('article', { name: 'ChatGPT 账号态' }));
+    fireEvent.click(relayLink);
+    expect(document.activeElement).toBe(screen.getByRole('article', { name: 'API 中转站态' }));
+    expect(apiMocks.switchRuntime).not.toHaveBeenCalled();
+    expect(apiMocks.importPlusRuntime).not.toHaveBeenCalled();
+    expect(overview.getByText('gpt-5.5')).toBeTruthy();
+    expect(overview.getByText('HTTP Responses')).toBeTruthy();
+    const mode = { ...data.runtimeStatus.data, confidence: 'mode' as const };
+    view.rerender(<App loadDashboard={async () => ({
+      ...data, runtimeStatus: { status: 'ready', data: mode },
+    })} />);
+    await overview.findByText('仅匹配模式');
+    expect(relayLink.hasAttribute('aria-current')).toBe(false);
+    expect(overview.queryByText('gpt-5.5')).toBeNull();
+    expect(overview.queryByText('HTTP Responses')).toBeNull();
+    view.rerender(<App loadDashboard={async () => ({
+      ...data, runtimeStatus: { status: 'error', error: 'route read failed' },
+    })} />);
+    await overview.findByText('运行态不可用');
+    expect(overview.queryByText('API 中转站')).toBeNull();
+    expect(screen.getAllByText('route read failed')).toHaveLength(1);
+  });
+
+  it('previews the latest operations and expands details without refetching history', async () => {
+    const data = dashboardData();
+    if (data.operations.status !== 'ready') throw new Error('missing history');
+    const [record] = data.operations.data;
+    data.operations.data = [4, 3, 2, 1].map((i) => ({
+      ...record, operationId: 'event-' + i, completedAtMs: i === 1 ? Number.MAX_VALUE : i,
+    }));
+    const load = vi.fn(async () => data);
+    render(<App loadDashboard={load} />);
+    const panel = within(await screen.findByRole('complementary', { name: '操作历史' }));
+    const toggle = await panel.findByRole('button', { name: '查看全部 (4)' });
+    expect(panel.queryByText('event-1')).toBeNull();
+    const details = panel.getByText('event-4').closest('details')!;
+    expect(details.open).toBe(false);
+    fireEvent.click(details.querySelector('summary')!);
+    expect(details.open).toBe(true);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.getByText('event-1')).toBeTruthy();
+    expect(panel.getByText('未知时间')).toBeTruthy();
+    fireEvent.click(panel.getByRole('button', { name: '收起记录' }));
+    expect(panel.queryByText('event-1')).toBeNull();
+    expect(details.open).toBe(true);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('navigates with Ctrl+K, restores focus and leaves expensive scans and mutations to explicit actions', async () => {
+    render(<App />);
+    await screen.findByRole('article', { name: 'ChatGPT 账号态' });
+    const trigger = screen.getByRole('button', { name: '快速前往' });
+    await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
+    const open = () => fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    open();
+    const search = screen.getByRole('combobox', { name: '搜索页面和功能' });
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: 'ArrowUp' });
+    expect(search.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option').at(-1)?.id);
+    fireEvent.change(search, { target: { value: 'no-such-page' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.getByText('没有匹配的页面或功能')).toBeTruthy();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(document.activeElement).toBe(trigger);
+    open();
+    const next = screen.getByRole('combobox', { name: '搜索页面和功能' });
+    expect((next as HTMLInputElement).value).toBe('');
+    fireEvent.change(next, { target: { value: 'backup' } });
+    fireEvent.keyDown(next, { key: 'Enter' });
+    expect(document.activeElement).toBe(screen.getByRole('complementary', { name: '备份与恢复' }));
+    expect(apiMocks.loadBackupDashboard).not.toHaveBeenCalled();
+    expect(apiMocks.loadSessionDashboard).not.toHaveBeenCalled();
+    expect(apiMocks.createFullBackup).not.toHaveBeenCalled();
+    expect(apiMocks.switchRuntime).not.toHaveBeenCalled();
+  });
+
+  it('moves between the skin picker and quick jump without closing on transient WebView blur', async () => {
+    render(<App loadDashboard={async () => dashboardData()} />);
+    await screen.findByText('当前运行态');
+    const palette = screen.getByRole('button', { name: '切换皮肤' });
+    fireEvent.click(palette);
+    expect(palette.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const field = screen.getByRole('combobox', { name: '搜索页面和功能' });
+    expect(palette.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.blur(field, { relatedTarget: null });
+    expect(field.isConnected).toBe(true);
+    fireEvent.focusIn(palette);
+    expect(field.isConnected).toBe(false);
+  });
+
+  it('jumps across pages to compatibility details without starting a scan', async () => {
+    render(<App loadDashboard={async () => dashboardData()} />);
+    await screen.findByText('当前运行态');
+    fireEvent.click(screen.getByRole('button', { name: '技能' }));
+    expect(screen.getByRole('heading', { name: '技能安装与配置' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: '兼容性检查' }));
+    const panel = screen.getByRole('region', { name: 'ChatGPT 和 Codex 兼容性' });
+    expect(document.activeElement).toBe(panel);
+    const toggle = within(panel).getByRole('button', { name: '查看详情' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(within(panel).getByText('OpenAI.Codex 1.2.3.4')).toBeTruthy();
+    expect(apiMocks.scanSessionStorage).not.toHaveBeenCalled();
+  });
+
+  it('remembers the appearance preference across mounts and allows switching back to system mode', async () => {
+    const key = 'chatgpt-switch.theme';
+    const renderApp = () => render(<App loadDashboard={async () => dashboardData()} />);
+    try {
+      localStorage.setItem(key, 'invalid');
+      const view = renderApp();
+      expect(screen.getByRole('button', { name: '跟随系统' }).getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: '深色' }));
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      view.unmount();
+      renderApp();
+      expect(screen.getByRole('button', { name: '深色' }).getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: '浅色' }));
+      expect(document.documentElement.dataset.theme).toBe('light');
+      fireEvent.click(screen.getByRole('button', { name: '跟随系统' }));
+      expect(localStorage.getItem(key)).toBe('system');
+      await screen.findByText('当前运行态');
+    } finally {
+      localStorage.removeItem(key);
+    }
   });
 
   it('loads the independent skills page only after the user opens its tab', async () => {
@@ -1066,11 +1207,38 @@ describe('App release-hardening UI', () => {
 
   it('keeps merge and repair disabled until the v0.3 storage migration is complete', async () => {
     const data = dashboardData();
-    data.sessionStorage = { status: 'ready', data: shadowScanReport() };
+    data.sessionStorage = { status: 'ready', data: { ...shadowScanReport(), status: 'migrationAvailable' } };
     render(<App loadDashboard={() => Promise.resolve(data)} />);
 
     expect((await screen.findByRole('button', { name: '会话合并与修复' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('完成 v0.3 前台迁移后可用；旧完全同步已停用。')).toBeTruthy();
+    expect(screen.getByText('合并前请到“高级存储”完成会话迁移。')).toBeTruthy();
+  });
+
+  it.each([
+    [null, '尚无存储报告，请到“高级存储”重新扫描。'],
+    [shadowScanReport(), '合并前请到“高级存储”查看待复核问题。'],
+  ] as const)('explains a blocked merge consistently without starting a scan (%#)', async (report, reason) => {
+    const data = dashboardData();
+    data.sessionStorage = { status: 'ready', data: report };
+    render(<App loadDashboard={() => Promise.resolve(data)} />);
+    expect(await screen.findByText(reason)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '会话' }));
+    const button = await screen.findByRole('button', { name: '会话合并与修复', description: reason });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(apiMocks.scanSessionStorage).not.toHaveBeenCalled();
+    expect(apiMocks.mergeAndRepairSessions).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes missing config from missing login and does not advertise a blocked relay', async () => {
+    const data = dashboardData();
+    if (data.codexHome.status !== 'ready' || data.runtimeCompatibility.status !== 'ready') throw new Error('fixture mismatch');
+    data.codexHome.data.configToml.exists = false;
+    data.runtimeCompatibility.data.routeConfig = 'blocked';
+    render(<App loadDashboard={async () => data} />);
+    const notice = within(await screen.findByRole('region', { name: '官方账号尚未就绪' }));
+    expect(notice.getByText('尚未找到本机 config.toml')).toBeTruthy();
+    expect(notice.queryByText(/先配置中转站|完成登录/)).toBeNull();
+    expect(screen.getByRole('button', { name: '配置中转站' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('keeps Relay configurable and switchable when Account auth and config are missing', async () => {
@@ -1090,9 +1258,9 @@ describe('App release-hardening UI', () => {
 
     render(<App loadDashboard={() => Promise.resolve(data)} />);
 
-    const notice = await screen.findByRole('region', { name: 'Account 尚未就绪' });
+    const notice = await screen.findByRole('region', { name: '官方账号尚未就绪' });
     expect(within(notice).getByRole('heading', {
-      name: 'Account 需要官方登录；中转站仍可直接使用',
+      name: '尚未识别 ChatGPT 官方登录',
     })).toBeTruthy();
     expect(within(notice).getByText(/不会创建、覆盖 auth\.json/)).toBeTruthy();
     const safety = screen.getByRole('complementary', { name: '安全检查' });
@@ -1101,7 +1269,7 @@ describe('App release-hardening UI', () => {
     expect((screen.getByRole('button', { name: '切换到 ChatGPT 账号' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: '配置中转站' }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole('button', { name: '切换到中转站' }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByText('切换到 Account 前需要先在 ChatGPT 完成官方登录。')).toBeTruthy();
+    expect(screen.getByText('切换账号前，请先在 ChatGPT 完成官方登录。')).toBeTruthy();
   });
 
   it('does not let an immediate mutation race startup continuity initialization', async () => {
@@ -1158,6 +1326,9 @@ describe('App release-hardening UI', () => {
     render(<App loadDashboard={() => Promise.resolve(dashboardData())} />);
     fireEvent.click(await screen.findByRole('button', { name: '保存当前账号态' }));
     const confirmation = await screen.findByRole('region', { name: '覆盖已保存的 ChatGPT 账号态' });
+    for (const name of ['备份与恢复', '快速前往', '定位 API 中转站配置', '会话']) {
+      expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
+    }
     expect(within(confirmation).getByText('当前账号态会先归档，再写入新的加密快照。')).toBeTruthy();
     fireEvent.click(within(confirmation).getByRole('button', { name: '确认覆盖' }));
     await waitFor(() => expect(apiMocks.importPlusRuntime).toHaveBeenCalledWith(true));
@@ -1745,6 +1916,45 @@ describe('App release-hardening UI', () => {
       expect((screen.getByRole('button', { name: '创建完整备份' }) as HTMLButtonElement).disabled)
         .toBe(false);
     });
+  });
+
+  it('leaves the active navigation button focused after a keyboard jump to a page', async () => {
+    render(<App />);
+    await screen.findByText('当前运行态');
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const search = screen.getByRole('combobox', { name: '搜索页面和功能' });
+    fireEvent.change(search, { target: { value: '技能' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    const active = screen.getByRole('button', { name: '技能' });
+    expect(document.activeElement).toBe(active);
+    expect(active.getAttribute('aria-current')).toBe('page');
+    await waitFor(() => expect(screen.queryByText('正在扫描技能...')).toBeNull());
+    expect(apiMocks.listSkills).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not restore an outdated route when startup finishes after a manual refresh', async () => {
+    const startup = deferred<RuntimeDashboardData>();
+    const recent = deferred<RuntimeDashboardData>();
+    apiMocks.loadRuntimeDashboard.mockReturnValueOnce(startup.promise).mockReturnValueOnce(recent.promise);
+    render(<App />);
+    const refresh = screen.getByRole('button', { name: '刷新' });
+    await waitFor(() => expect(refresh.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(refresh);
+    const current = dashboardData();
+    if (current.runtimeStatus.status !== 'ready') throw new Error('missing status');
+    current.runtimeStatus.data.activeRuntimeId = 'plus';
+    await act(async () => recent.resolve(current));
+    const overview = within(screen.getByRole('region', { name: '当前请求路由' }));
+    expect(overview.getByRole('heading', { name: 'ChatGPT 账号' })).toBeTruthy();
+    await act(async () => startup.resolve(dashboardData()));
+    expect(overview.getByRole('heading', { name: 'ChatGPT 账号' })).toBeTruthy();
+    const next = deferred<RuntimeDashboardData>();
+    apiMocks.loadRuntimeDashboard.mockReturnValueOnce(next.promise);
+    fireEvent.click(refresh);
+    expect(screen.getByText('运行态检测：检测中')).toBeTruthy();
+    expect(overview.queryByText('当前运行态')).toBeNull();
+    await act(async () => next.resolve(dashboardData()));
+    expect(screen.getByText('运行态检测：精确匹配')).toBeTruthy();
   });
 
   it('does not conflate loading or failed domains with empty saved state', async () => {

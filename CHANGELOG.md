@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.4.1 - 2026-12-12
+
+### 更快找到当前路由和常用操作
+
+- 新版首页用路径图展示本机请求去向。点击节点可以定位账号或中转站配置。只有精确匹配时才高亮路径并标注模型和请求方式，重新检测时会隐藏旧标记。
+- 首页显示最近三条操作。展开记录可核对操作 ID 和备份路径，点击“查看全部”可以浏览最近加载的记录。
+- 新增极光蓝、日落橙、松石绿、雾紫、玫瑰粉和石墨灰六套皮肤。默认使用极光蓝。皮肤和明暗模式单独记忆，可随时切换。
+- 新增可收起的侧栏、窄窗口顶部导航和浅色、深色、跟随系统三种外观。按 **Ctrl+K** 可搜索页面、备份、操作历史和配置入口。回车只会定位，不会执行切换、恢复或清理。
+- 切换进度窗口会在阶段变化时显示当前步骤，结束时定位到结果或失败详情。计时刷新不会打断手动滚动。
+
+### 更方便地查找和恢复会话
+
+- 按 **Ctrl+F** 搜索会话，按 **Esc** 清空搜索。点标题可展开会话 ID、本机路径和共享池路径，方便区分同名会话。
+- 按住 **Shift** 点击复选框，可在本页连续选择或取消选择。跨页保留已选项，批量恢复前可以点“查看全部已选”核对范围。
+- “可恢复”筛选与实际恢复使用相同条件，共享池独有的记录不参与本机恢复。合并不可用时会区分未生成数据库、尚无扫描报告、需要复核和等待迁移等原因。
+
+### 升级与兼容性
+
+- Windows x64 便携版可从 v0.4.0 的“检查更新”升级，或下载下方的 `codex-switch.exe`。无需重新填写已保存的中转站配置。本次新增的本机偏好仅包括皮肤与明暗模式，搜索词和勾选状态不写入配置。
+- 本版沿用现有请求路由和会话存储格式。首页显示本机配置，服务可用性仍需以实际请求为准。
+- EXE 的 Windows Authenticode 状态为 **NotSigned**。随附的 `codex-switch.cdx.json` 是 Rust 组件清单。GitHub 构建来源与清单证明不替代 Windows 代码签名。
+
+### 验证
+
+- 前端与脚本运行 `npm test -- --run`、`npm run typecheck`、`npm run build`、`npm run check:docs` 和 `node --test scripts/v030-release-harness.test.mjs scripts/supply-chain-contract.test.mjs`。
+- Rust 在 `src-tauri` 下运行 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings` 和 `cargo test --locked --all-targets --features runtime-evidence`。
+- 桌面端使用 `npm run tauri -- build --no-bundle` 构建，在隔离环境检查导航、配置重启读取与数据库兼容性。发布流水线校验版本、文件格式、UPX 完整性及组件清单。
+
 ## v0.4.0 - 2026-09-08
 
 ### Provider compatibility

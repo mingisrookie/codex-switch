@@ -170,7 +170,6 @@ export function SkillsManagementPage({
     <section className="skills-page" hidden={!active} aria-label="技能安装与配置">
       <section className="hero-card skills-hero">
         <div>
-          <p className="eyebrow">固定来源 · 本机加密</p>
           <h1>技能安装与配置</h1>
           <p className="lede">Image2 与 Grok 搜索由固定来源安装，凭据使用 Windows DPAPI 加密保存。</p>
         </div>
