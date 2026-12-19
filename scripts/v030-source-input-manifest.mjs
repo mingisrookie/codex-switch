@@ -20,7 +20,6 @@ function git(...args) {
 function isReleaseInput(relativePath) {
   const normalized = relativePath.replaceAll("\\", "/");
   if (normalized.startsWith(".github/")) return true;
-  if (normalized.startsWith(".trellis/spec/")) return true;
   if (normalized.startsWith("scripts/")) return true;
   if (normalized.startsWith("src/")) return true;
   if (normalized.startsWith("src-tauri/")
@@ -54,32 +53,13 @@ function sha256File(file) {
   return hash.digest("hex");
 }
 
-function regularFilesUnder(relativeRoot) {
-  const files = [];
-  if (!fs.existsSync(path.resolve(repoRoot, relativeRoot))) return files;
-  const visit = (relativeDirectory) => {
-    const absoluteDirectory = path.resolve(repoRoot, relativeDirectory);
-    for (const entry of fs.readdirSync(absoluteDirectory, { withFileTypes: true })) {
-      const relativePath = path.join(relativeDirectory, entry.name);
-      if (entry.isSymbolicLink()) throw new Error(`release input directory contains a symlink: ${relativePath}`);
-      if (entry.isDirectory()) visit(relativePath);
-      else if (entry.isFile()) files.push(relativePath);
-    }
-  };
-  visit(relativeRoot);
-  return files;
-}
-
 export function collectReleaseInputs() {
   const repositoryPaths = git("ls-files", "--cached", "--others", "--exclude-standard", "-z")
     .split("\0")
     .filter(Boolean)
     .filter((relativePath) => fs.existsSync(path.resolve(repoRoot, relativePath)))
     .filter(isReleaseInput);
-  const paths = [...new Set([
-    ...repositoryPaths,
-    ...regularFilesUnder(".trellis/spec"),
-  ])]
+  const paths = [...new Set(repositoryPaths)]
     .sort((left, right) => left.localeCompare(right, "en"));
   if (paths.length === 0) throw new Error("release input inventory is empty");
   return paths.map((relativePath) => {

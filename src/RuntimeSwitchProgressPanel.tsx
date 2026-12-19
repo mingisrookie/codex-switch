@@ -1,3 +1,4 @@
+import { ErrorDescription } from './OperationErrorDialog';
 import { memo, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -25,7 +26,10 @@ import type {
 } from './types';
 
 export type RuntimeSwitchFlow = {
-  status: 'running' | 'succeeded' | 'failed';
+  status: 'running' | 'confirmClose' | 'succeeded' | 'failed';
+  inspectionFailed?: boolean;
+  managed?: number;
+  standalone?: number;
   target: RuntimeKind;
   events: RuntimeSwitchProgress[];
   startedAtMs: number;
@@ -107,24 +111,33 @@ export function RuntimeSwitchProgressPanel({
   now: fixedNow,
   closeDisabled = false,
   closePending = false,
+  retryDisabled = false,
   onClose,
+  onContinue,
   onRetryLaunch,
 }: {
   flow: RuntimeSwitchFlow;
+  onContinue?: (allowForce?: boolean) => void;
   now?: number;
   closeDisabled?: boolean;
   closePending?: boolean;
+  retryDisabled?: boolean;
   onClose: () => void;
   onRetryLaunch: () => void;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const running = flow.status === 'running' || Boolean(flow.launchRetrying);
+  const [force, setForce] = useState(false);
   const [clockNow, setClockNow] = useState(Date.now);
   const now = fixedNow ?? clockNow;
 
   useEffect(() => {
     headingRef.current?.focus();
+    setForce(false);
+  }, [flow.status]);
+
+  useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -214,6 +227,40 @@ export function RuntimeSwitchProgressPanel({
         ? launchTitle(flow.result)
         : '切换失败，请查看失败详情';
 
+  if (flow.status === 'confirmClose') {
+    const blocked = Boolean(flow.standalone);
+    return createPortal(
+      <div className="switch-task-backdrop">
+        <div className="switch-task-dialog action-dialog" role="dialog" aria-modal="true"
+          aria-labelledby="switch-close-title" aria-describedby="switch-close-description"
+          ref={dialogRef} onKeyDown={handleKeyDown}>
+          <h2 id="switch-close-title" ref={headingRef} tabIndex={-1}>
+            {blocked ? '独立 Codex 任务仍在运行' : '切换前需要关闭桌面应用'}
+          </h2>
+          <p id="switch-close-description">
+            {blocked
+              ? `检测到 ${flow.standalone} 个独立 Codex CLI 或工作进程。为保护正在写入的会话，切换已暂停。请等任务结束后重新检测。`
+              : `切换到 ${targetLabel} 前，会先检查配置，再自动关闭 ChatGPT / Codex 桌面端（${flow.managed} 个相关进程）。请先保存工作。切换成功后会尝试重新打开应用。`}
+          </p>
+          {!blocked && (
+            <label className="switch-force-choice">
+              <input type="checkbox" checked={force} onChange={(event) => setForce(event.target.checked)} />
+              <span>等待 8 秒仍未退出时，允许强制关闭桌面应用
+                <small>可能中断运行中的任务并丢失未保存内容。独立 CLI 不会被关闭。</small>
+              </span>
+            </label>
+          )}
+          <div className="form-actions">
+            <button className="ghost-button inline" onClick={onClose}>取消</button>
+            <button className="primary-button" onClick={() => onContinue?.(blocked ? undefined : force)}>
+              {blocked ? '重新检测' : '关闭并切换'}
+            </button>
+          </div>
+        </div>
+      </div>, document.body,
+    );
+  }
+
   const content = (
     <div className="switch-task-backdrop">
       <div
@@ -246,7 +293,7 @@ export function RuntimeSwitchProgressPanel({
             <div>
               <small>{flow.status === 'running' ? '当前阶段' : '任务终态'}</small>
               <strong>{liveStatus}</strong>
-              {flow.status === 'running' && latestWorkingEvent?.message
+              {flow.status === 'running' && latestWorkingEvent?.message && /[\u3400-\u9fff]/u.test(latestWorkingEvent.message)
                 ? <p>{latestWorkingEvent.message}</p>
                 : null}
               {flow.status === 'running' && latestWorkingEvent
@@ -325,9 +372,9 @@ export function RuntimeSwitchProgressPanel({
             <section className="switch-terminal-card failed" role="alert">
               <CircleAlert aria-hidden="true" />
               <div>
-                <strong>{failureLabel(latestEvent?.outcome)}</strong>
-                <p>{failureGuidance(latestEvent?.reason)}</p>
-                {flow.error ? <small>{flow.error}</small> : null}
+                <strong>{flow.inspectionFailed ? '无法检测桌面应用和独立 CLI，尚未执行切换。' : failureLabel(latestEvent?.outcome)}</strong>
+                {!flow.inspectionFailed && <p>{failureGuidance(latestEvent?.reason)}</p>}
+                {flow.error && <ErrorDescription message={flow.error} fallback="" />}
               </div>
             </section>
           ) : flow.status === 'succeeded' && flow.result ? (
@@ -356,8 +403,13 @@ export function RuntimeSwitchProgressPanel({
 
         {flow.status === 'failed' ? (
           <footer className="switch-task-footer">
-            <p>写入前失败或已回滚时会尝试重新打开 ChatGPT；回滚失败则保持关闭。</p>
-            <button className="primary-button" onClick={onClose} disabled={closeDisabled}>
+            <p>{flow.inspectionFailed ? '请检查系统进程访问权限后重试。' : '自动恢复未完成时，请保持桌面应用关闭。'}</p>
+            {onContinue && (flow.inspectionFailed || latestEvent?.outcome === 'failedBeforeWrite' || latestEvent?.outcome === 'rolledBack') && (
+              <button className="primary-button" disabled={closeDisabled || retryDisabled} onClick={() => onContinue()}>
+                重新检测并重试
+              </button>
+            )}
+            <button className="ghost-button inline" onClick={onClose} disabled={closeDisabled}>
               <X className="button-icon" aria-hidden="true" />
               关闭任务
             </button>
@@ -407,7 +459,7 @@ function SwitchSuccessResult({
         <div>
           <strong>{flow.launchRetrying ? '正在重新打开 ChatGPT' : launchTitle(result)}</strong>
           <p>{launchDescription(result)}</p>
-          {launch.message ? <small>{launch.message}</small> : null}
+          {launch.message ? <ErrorDescription message={launch.message} fallback={'请查看本次启动诊断。'} /> : null}
         </div>
       </section>
 
@@ -659,14 +711,14 @@ function failureLabel(outcome: RuntimeSwitchProgress['outcome']) {
 }
 
 function failureGuidance(reason: RuntimeSwitchProgress['reason']) {
-  if (reason === 'officialAuthRequired') return 'Account 请求端需要现有的 ChatGPT 官方登录；Relay 配置没有被改动。';
+  if (reason === 'officialAuthRequired') return '切换到官方账号前，请先在桌面应用中登录 ChatGPT。';
   if (reason === 'invalidAuthState') return 'auth.json 存在但无法安全解析。修复或移走损坏文件后重试，应用不会代写登录态。';
   if (reason === 'configUnavailable') return '请求配置无法安全读取、写入或恢复。请检查 config.toml 权限与格式后重试。';
   if (reason === 'sessionViewUnavailable') return '会话数据库视图缺失、冲突或无法证明所有权。请保留现场并导出诊断。';
   if (reason === 'compatibilityBlocked') return '当前 ChatGPT/Codex 数据库结构未经支持验证。仅保留请求配置或只读排查，不要强行迁移、修复或清理。';
-  if (reason === 'standaloneWriterActive') return '检测到独立 Codex CLI/工作进程仍在写入。请让对应任务自然结束或自行关闭后重试；应用不会终止它。';
-  if (reason === 'mutationBusy') return '另一个真实写入任务正在执行。等待该任务到达终态后重试。';
-  if (reason === 'processCloseFailed') return '受管 ChatGPT 进程未能安全退出。请先保存工作并手动关闭应用后重试。';
+  if (reason === 'standaloneWriterActive') return '检测到独立 Codex 任务仍在运行。请等任务结束后重新检测，应用不会终止它。';
+  if (reason === 'mutationBusy') return '另一个任务正在写入数据，请等待它完成后重试。';
+  if (reason === 'processCloseFailed') return '桌面应用未能退出。请保存工作后重新检测，可选择在等待超时后强制关闭。';
   if (reason === 'routeVerificationFailed') return '写入后的请求端校验未通过；系统已按终态尝试回滚，请查看诊断。';
   return '未收到可识别的失败原因。请导出诊断后重试，避免反复覆盖当前现场。';
 }

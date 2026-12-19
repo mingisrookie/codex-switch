@@ -13,16 +13,15 @@ type RelaySubmitFailure = {
 
 type RelayRuntimeDialogProps = {
   runtime: RuntimeMetadata | null;
-  fallbackModel: string;
   busy: boolean;
   submitError: RelaySubmitFailure | null;
   onCancel: () => void;
   onSave: (input: RelayRuntimeInput) => void | Promise<unknown>;
 };
 
-export function RelayRuntimeDialog({ runtime, fallbackModel, busy, submitError, onCancel, onSave }: RelayRuntimeDialogProps) {
+export function RelayRuntimeDialog({ runtime, busy, submitError, onCancel, onSave }: RelayRuntimeDialogProps) {
   const [baseUrl, setBaseUrl] = useState(runtime?.baseUrl ?? '');
-  const [model, setModel] = useState(runtime?.model ?? fallbackModel);
+  const [model, setModel] = useState(runtime?.model ?? '');
   const [transport, setTransport] = useState<RelayTransport>(runtime?.relayTransport ?? 'http');
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -49,8 +48,8 @@ export function RelayRuntimeDialog({ runtime, fallbackModel, busy, submitError, 
     const normalizedModel = model.trim();
     const normalizedKey = apiKey.trim();
     setError(null);
-    if (!rawUrl || !normalizedModel) {
-      setError('Base URL 和模型不能为空');
+    if (!rawUrl) {
+      setError('Base URL 不能为空');
       return;
     }
     let parsedUrl: URL;
@@ -123,10 +122,6 @@ export function RelayRuntimeDialog({ runtime, fallbackModel, busy, submitError, 
             />
           </label>
           <label className="form-field">
-            <span>模型</span>
-            <input aria-label="模型" value={model} onChange={(event) => setModel(event.target.value)} />
-          </label>
-          <label className="form-field">
             <span>API Key</span>
             <input
               aria-label="API Key"
@@ -137,35 +132,42 @@ export function RelayRuntimeDialog({ runtime, fallbackModel, busy, submitError, 
               placeholder={runtime ? '留空则保留已加密保存的 Key' : '首次配置必填'}
             />
           </label>
-          <fieldset className="relay-transport-fieldset">
-            <legend>传输方式</legend>
-            <label className={`relay-transport-option ${transport === 'http' ? 'selected' : ''}`}>
-              <input
-                type="radio"
-                name="relay-transport"
-                value="http"
-                checked={transport === 'http'}
-                onChange={() => setTransport('http')}
-              />
-              <span>
-                <strong>HTTP Responses（推荐）</strong>
-                <small>兼容大多数中转站；不会尝试 Responses WebSocket。</small>
-              </span>
+          <details className="relay-advanced" open={Boolean(runtime?.model) || transport === 'websocket'}>
+            <summary>高级设置 · {model.trim() || '跟随客户端选模'} · {transport === 'http' ? 'HTTP' : 'WebSocket'}</summary>
+            <label className="form-field">
+              <span>默认模型（选填）</span>
+              <input aria-label="默认模型" placeholder="留空由客户端选择模型" value={model} onChange={(event) => setModel(event.target.value)} />
             </label>
-            <label className={`relay-transport-option ${transport === 'websocket' ? 'selected' : ''}`}>
-              <input
-                type="radio"
-                name="relay-transport"
-                value="websocket"
-                checked={transport === 'websocket'}
-                onChange={() => setTransport('websocket')}
-              />
-              <span>
-                <strong>Responses WebSocket</strong>
-                <small>仅在服务商明确提供 Responses WSS 时选择；普通 HTTPS 接口不代表支持 WSS。</small>
-              </span>
-            </label>
-          </fieldset>
+            <fieldset className="relay-transport-fieldset">
+              <legend>传输方式</legend>
+              <label className={`relay-transport-option ${transport === 'http' ? 'selected' : ''}`}>
+                <input
+                  type="radio"
+                  name="relay-transport"
+                  value="http"
+                  checked={transport === 'http'}
+                  onChange={() => setTransport('http')}
+                />
+                <span>
+                  <strong>HTTP Responses（推荐）</strong>
+                  <small>兼容大多数中转站；不会尝试 Responses WebSocket。</small>
+                </span>
+              </label>
+              <label className={`relay-transport-option ${transport === 'websocket' ? 'selected' : ''}`}>
+                <input
+                  type="radio"
+                  name="relay-transport"
+                  value="websocket"
+                  checked={transport === 'websocket'}
+                  onChange={() => setTransport('websocket')}
+                />
+                <span>
+                  <strong>Responses WebSocket</strong>
+                  <small>仅在服务商明确提供 Responses WSS 时选择；普通 HTTPS 接口不代表支持 WSS。</small>
+                </span>
+              </label>
+            </fieldset>
+          </details>
           {visibleError ? <p className="form-error" id="relay-config-error" role="alert">{visibleError}</p> : null}
           {recoveryHint ? <p className="runtime-action-help">{recoveryHint}</p> : null}
           {!localError && submitError?.operationId ? (
@@ -204,7 +206,7 @@ function isLoopbackHost(hostname: string) {
 function relayFailureRecoveryHint(failure: RelaySubmitFailure | null) {
   if (!failure) return null;
   if (failure.code === 'providerCapabilityInvalid' || failure.recoverability === 'reconfigure') {
-    return '请按受支持合同重新填写：HTTPS（回环地址可 HTTP）、Bearer Key、Responses API 和明确的传输方式。';
+    return '请检查地址、API Key 和传输方式。远程服务需使用 HTTPS 并支持 Responses API。';
   }
   if (failure.recoverability === 'closeWritersAndRetry') {
     return '请关闭 ChatGPT/Codex 写入进程后重试。';

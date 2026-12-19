@@ -719,7 +719,7 @@ export type CodexProcess = {
 export type RelayRuntimeInput = {
   baseUrl: string;
   apiKey: string;
-  model: string;
+  model?: string;
   transport: RelayTransport;
 };
 

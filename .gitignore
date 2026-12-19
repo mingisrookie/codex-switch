@@ -22,7 +22,6 @@ docs/superpowers/
 # Local AI collaboration/runtime files
 .agents/
 .codex/
-.trellis/
 .dxm/runs/
 
 # DXM:START

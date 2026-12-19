@@ -203,6 +203,10 @@ pub fn plan_runtime_config_patch_with_relay_auth(
             }
         }
         RuntimeConfigKind::Relay => {
+            // A blank default delegates selection to the client, never to the previous route.
+            if !runtime.contains_key("model") && live.remove("model").is_some() {
+                changed_keys.push("model".to_string());
+            }
             for key in ["model", "service_tier"] {
                 if let Some(next) = runtime.get(key).and_then(Item::as_str) {
                     set_top_level_string(&mut live, key, Some(next), &mut changed_keys);

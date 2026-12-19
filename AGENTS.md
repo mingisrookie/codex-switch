@@ -12,7 +12,7 @@
 
 | 模式 | 选择条件 | 硬约束 |
 | --- | --- | --- |
-| `audit` | `只分析`、`先看看`、`暂时不改`、review/排查，或用户尚未授权改变状态 | 严格只读：不 scaffold、不创建 Trellis task、不改变运行态、不写文件。 |
+| `audit` | `只分析`、`先看看`、`暂时不改`、review/排查，或用户尚未授权改变状态 | 严格只读：不 scaffold、不改变运行态、不写文件。 |
 | `init` | 首次建立项目基线和治理文档 | 先查证、做有界澄清、落盘基线、非破坏式 scaffold，再审计 readiness。 |
 | `task` | 在已有 READY/PARTIAL DXM 工作区执行任务 | 沿用基线，不重复初始化；锁定本任务范围并收集验收证据。 |
 | `scaffold-only` | 用户明确说 `scaffold only`、`只生成模板`、`先别问` | 只生成/刷新模板；不访谈、不创建 task、不宣称 READY。 |
@@ -57,16 +57,14 @@ PARTIAL 工作区上的续开发请求默认走 `task`：沿用既有基线产�
 
 baseline 可选 `profile` 为 `lite`、`standard`（默认）或 `high-assurance`。本地 `independent_review` 是 reviewer-separation / evidence-consistency gate，不是可信身份认证；`high-assurance` 还要求在独立 CI/OIDC 或等效外部边界验证并记录 `external_provenance`，本地 SHA-256 只能校验自洽性。
 
-## Trellis 路由
+## 项目协作
 
-- 小修、只读、单点 bug、轻量文档：DXM inline；可写小修走 **run-only**，建 lightweight run 但不强制 Trellis task。
-- 新功能、多模块、架构变化、跨文件重构、长周期：建议一次 Trellis；用户请求已明确批准时可进入。
-- Trellis PRD 写入 `.trellis/tasks/<task>/prd.md`，create/start/check/finish 状态必须真实。
-- 显式 Trellis 请求遇到 CLI 缺失、超时或失败时，普通 DXM 文件可以已生成，但 DXM + Trellis 整体不得报告成功。
+本项目已移除 Trellis，不再加载、询问建任务或自动重装。保留 DXM 按需协作，不改变项目专属安全、备份、验证、风控和 Git/部署授权边界。
+
 - finish/handoff 前执行对抗性检查；阻断发现回到 implement/check。
 - 不得自动 stage/commit/push/PR/tag/release；Git 操作仍需用户明确授权。
 
-每个可写 `task` 在首次源码/配置/测试/文档修改前创建并校验 `schema_version: 1` 的 `.dxm/runs/<run_id>/run.json`；`init` 在已验证 baseline 落盘后、实现工作前创建。run 锁定规范化 root、`started_at`、原始目标、scope、author、稳定 outcomes、`claim_type`、`evidence_kinds`、`baseline_impact`、risk、Trellis 路由和 `unverified_boundaries`。任务明确的小修 run-only 直接做；只有歧义会改变安全动作、范围或验收时，才先查本地证据并问单批 0–3 个关键问题。
+每个可写 `task` 在首次源码/配置/测试/文档修改前创建并校验 `schema_version: 1` 的 `.dxm/runs/<run_id>/run.json`；`init` 在已验证 baseline 落盘后、实现工作前创建。run 锁定规范化 root、`started_at`、原始目标、scope、author、稳定 outcomes、`claim_type`、`evidence_kinds`、`baseline_impact`、risk 和 `unverified_boundaries`。任务明确的小修 run-only 直接做；只有歧义会改变安全动作、范围或验收时，才先查本地证据并问单批 0–3 个关键问题。
 
 ## selective docs（选择性必读）
 
@@ -89,7 +87,7 @@ run outcomes 决定本任务 requirements/evidence；`baseline_impact` 必须把
 
 运行态 evidence kind 至少含一个 **structured observation**：`observed_at`、`subject`、`method`、`result`、`summary`；可选项目内 `path` 必须配 `sha256`。isolated 证据还要 `final_artifact: true` 和 `decisive_branch`，只启动进程/窗口不算 E2E。release/deploy/live-data/multi-module architecture 等 high-risk run 必须 `independent_review_required: true`，并在回执提供由不同 Agent 完成的新鲜 `independent_review` PASS；回执用 `artifact_sha256` 绑定 task/run 目录的 canonical `independent-review.md`，其顶层 `reviewer_id`、带时区 `reviewed_at` 和 `verdict: PASS` 必须与回执一致。该本地门只证明文件间一致和 reviewer 字段分离，不证明可信身份；`high-assurance` 另需可外部验证的 provenance。普通小修不强制。
 
-`init` 或 `task` 报告完成前，必须生成并通过 `schema_version: 2` completion receipt。它用 `run_id` + `run_sha256` 绑定 canonical run，requirements 精确覆盖 run outcomes，并同步 `baseline_impact`、`unverified_boundaries`、证据、质量检查、Trellis 和 Git 事实。默认拒绝 v1；`--legacy-v1` 只做历史审计，不能证明当前完成。run-only 回执位于 `.dxm/runs/<run_id>/completion.json`。Trellis 必须先在无阻断项的最终 `check.md` 中把 `<!-- DXM-CHECK:PASS -->` 写成文件首个非空、顶格独立且全文唯一的行；再按 `finish` → `task.py archive <task> --no-commit` → `.trellis/tasks/archive/<YYYY-MM>/<task>/completion.json` 收口。缺证据、陈旧 observation、run/impact 漂移、错误路径/哈希、缺独立审查或虚假状态均不得声称完成。
+`init` 或 `task` 报告完成前，必须生成并通过 `schema_version: 2` completion receipt。它用 `run_id` + `run_sha256` 绑定 canonical run，requirements 精确覆盖 run outcomes，并同步 `baseline_impact`、`unverified_boundaries`、证据、质量检查和 Git 事实。默认拒绝 v1；`--legacy-v1` 只做历史审计，不能证明当前完成。run-only 回执位于 `.dxm/runs/<run_id>/completion.json`。缺证据、陈旧 observation、run/impact 漂移、错误路径/哈希、缺独立审查或虚假状态均不得声称完成。
 
 ## 红线与文档同步
 
@@ -102,38 +100,3 @@ run outcomes 决定本任务 requirements/evidence；`baseline_impact` 必须把
 - 最终人类回执必须忠实摘要已验证的 completion receipt、未运行检查和残余风险，不能只说“已完成”。
 
 <!-- DXM-RULES:END -->
-
-<!-- DXM-TRELLIS:START -->
-
-## DXM + Trellis 大开发路由
-
-Trellis 是 DXM 下面的中大型任务持久层，不替代本目录长期文档。
-
-- 小修、只读排查、单点 bug、轻量文档调整：默认按 DXM inline 处理，不强制创建 Trellis task。
-- 新功能、架构变化、跨多文件重构、长周期任务、需求不清楚：先 project-grill，再把结论落到 `.trellis/tasks/<task>/prd.md`。
-- 用户明确说 `scaffold only`、`先别问`、`只分析` 时，不进入 Trellis，不擅自改文件。
-- Trellis 不得自动 stage/commit/push/PR；提交和推送仍需用户明确授权。
-
-<!-- DXM-TRELLIS:END -->
-
-<!-- TRELLIS:START -->
-# Trellis Instructions
-
-These instructions are for AI assistants working in this project.
-
-This project is managed by Trellis. The working knowledge you need lives under `.trellis/`:
-
-- `.trellis/workflow.md` — development phases, when to create tasks, skill routing
-- `.trellis/spec/` — package- and layer-scoped coding guidelines (read before writing code in a given layer)
-- `.trellis/workspace/` — per-developer journals and session traces
-- `.trellis/tasks/` — active and archived tasks (PRDs, research, jsonl context)
-
-If a Trellis command is available on your platform (e.g. `/trellis:finish-work`, `/trellis:continue`), prefer it over manual steps. Not every platform exposes every command.
-
-If you're using Codex or another agent-capable tool, additional project-scoped helpers may live in:
-- `.agents/skills/` — reusable Trellis skills
-- `.codex/agents/` — optional custom subagents
-
-Managed by Trellis. Edits outside this block are preserved; edits inside may be overwritten by a future `trellis update`.
-
-<!-- TRELLIS:END -->

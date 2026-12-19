@@ -1,3 +1,5 @@
+import { OperationErrorDialog, ReportActionError, type ActionError } from './OperationErrorDialog';
+import { errorMessage, rawMessage } from './operationMessages';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -29,6 +31,7 @@ import {
   installUpdate as defaultInstallUpdate,
   launchChatgpt,
   listCodexProcesses,
+  inspectSwitchProcesses,
   loadBackupDashboard as defaultLoadBackupDashboard,
   loadRuntimeDashboard as defaultLoadRuntimeDashboard,
   loadSessionDashboard as defaultLoadSessionDashboard,
@@ -167,7 +170,7 @@ function App({
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateInstalling, setUpdateInstalling] = useState(false);
-  const [updateError, setUpdateError] = useState<OperationFailureView | null>(null);
+  const [actionError, setActionError] = useState<ActionError | null>(null);
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
   const [startupUpdateError, setStartupUpdateError] = useState<string | null>(null);
   const [closeGuardStatus, setCloseGuardStatus] =
@@ -185,6 +188,7 @@ function App({
   const checkpointCleanupInFlight = useRef(false);
   const requestedSessionRevision = useRef(-1);
   const switchAttemptId = useRef(0);
+  const lastPageFocus = useRef<HTMLElement | null>(null);
   const switchTrigger = useRef<HTMLElement | null>(null);
   const switchFocusRestorePending = useRef(false);
   const launchRetryInFlight = useRef(false);
@@ -281,6 +285,7 @@ function App({
       errorCode: 'frontend.unhandled_error' | 'frontend.unhandled_rejection',
       safeMessage: string,
     ) => {
+      setActionError((current) => current ?? { title: '界面发生异常', message: '请检查当前任务的结果。若问题持续，请导出诊断。' });
       void recordFrontendDiagnostic({
         level: 'error',
         component: 'frontend',
@@ -422,9 +427,9 @@ function App({
   const canSwitchAccount = canSwitchRuntime && officialAuthReady;
   const canSwitchRelay = canSwitchRuntime;
   const runtimeGateHelp = closeGuardStatus === 'loading'
-    ? '正在确认本机 Codex 写入进程，请稍后重试。'
+    ? '正在初始化窗口关闭保护。'
     : closeGuardStatus === 'failed'
-      ? '无法确认本机 Codex 写入进程；为避免并发写入，当前已阻止切换。'
+      ? '窗口关闭保护初始化失败，请重启 ChatGPT Switch。'
     : runtimeRefreshPending
       ? '正在刷新当前运行态。'
       : data.runtimes.status !== 'ready'
@@ -517,7 +522,7 @@ function App({
       }));
     } catch (reason) {
       const failure = operationFailure(reason);
-      setError({ ...failure, message: `会话存储扫描失败：${failure.message}` });
+      setActionError({ ...failure, title: '会话存储扫描失败', message: rawMessage(reason) });
     } finally {
       setStorageScanning(false);
     }
@@ -615,14 +620,12 @@ function App({
     if (updateCheckInFlight.current) return;
     updateCheckInFlight.current = true;
     setUpdateChecking(true);
-    if (reportFailure) setUpdateError(null);
     try {
       const result = await defaultCheckForUpdates();
       setAppVersion(result.currentVersion);
       setUpdateResult(result);
-      setUpdateError(null);
     } catch (reason) {
-      if (reportFailure) setUpdateError({ message: errorMessage(reason) });
+      if (reportFailure) setActionError({ title: '检查更新失败', message: rawMessage(reason) });
     } finally {
       updateCheckInFlight.current = false;
       setUpdateChecking(false);
@@ -633,13 +636,12 @@ function App({
     if (updateInstalling || busy !== null || exclusiveActionInFlight.current) return;
     exclusiveActionInFlight.current = true;
     setUpdateInstalling(true);
-    setUpdateError(null);
     setUpdateNotice(null);
     try {
       const result = await defaultInstallUpdate();
       setUpdateNotice(`v${result.toVersion} 已下载并校验，正在重启完成更新…`);
     } catch (reason) {
-      setUpdateError(operationFailure(reason));
+      setActionError({ title: '安装更新失败', operationId: operationIdFromError(reason), message: rawMessage(reason) });
       setUpdateInstalling(false);
       exclusiveActionInFlight.current = false;
     }
@@ -666,7 +668,7 @@ function App({
         result = await action();
       } catch (reason) {
         const failure = operationFailure(reason);
-        if (reportFailureGlobally) setError(failure);
+        if (reportFailureGlobally) setActionError({ ...failure, title: label + '失败', message: rawMessage(reason) });
         onFailure?.(failure);
         refreshInBackground(refreshScope);
         return null;
@@ -707,8 +709,8 @@ function App({
   async function handleSaveRelay(input: RelayRuntimeInput) {
     setRelaySubmitError(null);
     const saved = await runAction('配置中转站', () => upsertRelayRuntime(input), (runtime) => ({
-      label: 'API 中转站已保存', metrics: [`模型：${runtime.model ?? '未设置'}`],
-    }), (failure) => setRelaySubmitError(failure), 'runtime', undefined, false);
+      label: 'API 中转站已保存', metrics: [`默认模型：${runtime.model ?? '跟随客户端'}`],
+    }), (failure) => setRelaySubmitError(failure), 'runtime');
     if (saved) setRelayEditorOpen(false);
   }
 
@@ -716,6 +718,7 @@ function App({
     runtimeId: RuntimeKind,
     label: string,
     trigger?: HTMLElement,
+    allowForceClose?: boolean,
   ) {
     const targetAvailable = runtimeId === 'plus' ? canSwitchAccount : canSwitchRelay;
     if (!targetAvailable || busy !== null || updateInstalling || exclusiveActionInFlight.current) return;
@@ -735,7 +738,15 @@ function App({
       startedAtMs,
     });
 
+    let inspecting = true;
     try {
+      const [managed, standalone] = await inspectSwitchProcesses();
+      inspecting = false;
+      if (attemptId !== switchAttemptId.current) return;
+      if (standalone > 0 || (managed > 0 && allowForceClose === undefined)) {
+        setSwitchFlow({ status: 'confirmClose', target: runtimeId, startedAtMs, events: [], managed, standalone });
+        return;
+      }
       const onProgress = (event: RuntimeSwitchProgress) => {
         if (attemptId !== switchAttemptId.current) return;
         setSwitchFlow((current) => {
@@ -757,7 +768,7 @@ function App({
           };
         });
       };
-      const result: RuntimeSwitchResult = await switchRuntime(runtimeId, onProgress);
+      const result: RuntimeSwitchResult = await switchRuntime(runtimeId, onProgress, allowForceClose);
       if (attemptId !== switchAttemptId.current) return;
       if (result.incrementalSessionSync.status === 'applied') {
         markSessionsStale();
@@ -794,11 +805,13 @@ function App({
       setSwitchFlow((current) => current ? {
         ...current,
         status: 'failed',
-        error: failure.message,
+        inspectionFailed: inspecting,
+        error: rawMessage(reason),
         operationId: failure.operationId ?? current.operationId,
         failedPhase: current.failedPhase ?? lastRuntimeWorkPhase(current.events),
         completedAtMs: Date.now(),
       } : current);
+      if (inspecting) return;
       refreshInBackground('runtime', (refreshReason) => {
         setSwitchFlow((current) => current ? {
           ...current,
@@ -1083,7 +1096,8 @@ function App({
   }
 
   const domainErrors = dashboardErrors(data);
-  const navigationBlocked = Boolean(switchFlow || continuityCloseChoice || pendingConfirmation || relayEditorOpen);
+  const showError = actionError && !switchFlow && !continuityCloseChoice;
+  const navigationBlocked = Boolean(showError || switchFlow || continuityCloseChoice || pendingConfirmation || relayEditorOpen);
   const updateVisible = Boolean(
     updateResult?.updateAvailable && dismissedUpdateVersion !== updateResult.latestVersion,
   );
@@ -1097,9 +1111,11 @@ function App({
 
   return (
     <>
+    <ReportActionError.Provider value={setActionError}>
     <main
       className="app-shell"
-      inert={switchFlow ? true : undefined}
+      onFocusCapture={(event) => { lastPageFocus.current = event.target; }}
+      inert={switchFlow || showError ? true : undefined}
       aria-hidden={switchFlow ? true : undefined}
     >
       <WorkspaceHeader
@@ -1152,14 +1168,6 @@ function App({
       ) : null}
       {updateNotice ? <p className="busy-banner" role="status" aria-live="polite">{updateNotice}</p> : null}
       {startupUpdateError ? <p className="error-banner" role="alert"><strong>更新：</strong><span>{startupUpdateError}</span></p> : null}
-      {updateError ? (
-        <section className="error-banner operation-error-banner">
-          <span role="alert"><strong>更新：</strong>{updateError.message}</span>
-          {updateError.operationId ? (
-            <DiagnosticExportAction operationId={updateError.operationId} />
-          ) : null}
-        </section>
-      ) : null}
       {closeGuardStatus === 'failed' ? (
         <p className="error-banner" role="alert">
           窗口保护初始化失败，运行态切换已禁用。请重新启动 ChatGPT Switch 后重试。
@@ -1242,14 +1250,14 @@ function App({
               primaryDisabled={exclusiveBusy || !canConfigureRelay}
               primaryHelp={!canConfigureRelay && !exclusiveBusy ? runtimeGateHelp ?? '运行态存储尚未就绪。' : null}
               switchDisabled={exclusiveBusy || !canSwitchRelay || !relayRuntime || isExactRuntime(runtimeStatus, 'relay')}
-              switchHelp={canConfigureRelay && !relayRuntime ? '保存地址、模型和 API Key 后即可切换。' : runtimeGateHelp}
+              switchHelp={canConfigureRelay && !relayRuntime ? '保存地址和 API Key 后即可切换。' : runtimeGateHelp}
             />
           </section>
 
           {relayEditorOpen ? (
             <RelayRuntimeDialog
-              runtime={relayRuntime} fallbackModel={plusRuntime?.model ?? ''} busy={exclusiveBusy}
-              submitError={relaySubmitError}
+              runtime={relayRuntime} busy={exclusiveBusy}
+              submitError={actionError ? null : relaySubmitError}
               onCancel={() => { setRelaySubmitError(null); setRelayEditorOpen(false); }} onSave={handleSaveRelay}
             />
           ) : null}
@@ -1380,12 +1388,28 @@ function App({
         ensureCodexClosed={ensureChatGptClosed}
       />
     </main>
+    </ReportActionError.Provider>
+    {showError && <OperationErrorDialog error={actionError} onDismiss={() => {
+      setActionError(null);
+      window.requestAnimationFrame(() => {
+        const previous = lastPageFocus.current;
+        if (previous?.isConnected && !previous.matches(':disabled')) previous.focus({ preventScroll: true });
+        else document.querySelector<HTMLElement>('main [aria-current="page"]')?.focus({ preventScroll: true });
+      });
+    }} />}
     {switchFlow ? (
       <RuntimeSwitchProgressPanel
         flow={switchFlow}
         closeDisabled={runtimeRefreshPending}
+        retryDisabled={switchFlow.target === 'plus' ? !canSwitchAccount : !canSwitchRelay}
         closePending={closePending}
         onClose={closeSwitchTask}
+        onContinue={(allowForce) => void handleSwitch(
+          switchFlow.target,
+          switchFlow.target === 'plus' ? '切换 ChatGPT 账号' : '切换中转站',
+          switchTrigger.current ?? undefined,
+          allowForce,
+        )}
         onRetryLaunch={() => void handleRetryChatGptLaunch()}
       />
     ) : null}
@@ -1886,7 +1910,7 @@ function dashboardErrors(data: DashboardData) {
     ['运行态列表', data.runtimes], ['当前运行态', data.runtimeStatus], ['备份列表', data.backups],
     ['操作历史', data.operations],
   ];
-  return domains.flatMap(([domain, state]) => state.status === 'error' ? [{ domain, message: state.error }] : []);
+  return domains.flatMap(([domain, state]) => state.status === 'error' ? [{ domain, message: errorMessage(state.error, domain + "读取失败，请刷新后重试。") }] : []);
 }
 
 function syncReceipt(
@@ -2008,15 +2032,6 @@ function formatBytes(value: number) {
   return `${scaled >= 100 || order === 0 ? scaled.toFixed(0) : scaled.toFixed(1)} ${units[order]}`;
 }
 
-function errorMessage(reason: unknown) {
-  if (reason instanceof Error) return reason.message;
-  if (reason && typeof reason === 'object' && 'message' in reason) {
-    const message = (reason as { message?: unknown }).message;
-    if (typeof message === 'string') return message;
-  }
-  return String(reason);
-}
-
 function operationFailure(reason: unknown): OperationFailureView {
   const typed = reason && typeof reason === 'object' ? reason as Record<string, unknown> : null;
   return {
@@ -2052,7 +2067,7 @@ function operationIdFromError(reason: unknown) {
 
 function correlatedFailure(reason: unknown, operationId?: string | null) {
   if (!operationId || operationIdFromError(reason)) return reason;
-  return { message: errorMessage(reason), operationId };
+  return { message: rawMessage(reason), operationId };
 }
 
 export default App;

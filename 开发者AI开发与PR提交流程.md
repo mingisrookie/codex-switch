@@ -172,7 +172,7 @@ gh pr view <PR_NUMBER> --json number,title,baseRefName,headRefName,state,isDraft
    - 当前真实主库只做最后一次只读 preflight，并在前后复核源 bytes/hash/mtime；破坏性迁移/GC 只运行本机隔离副本，不上传、不进 Git/Release。
    - v0.2.0–v0.2.7 精确旧版运行时分别验证隔离降级包的列表、恢复和继续会话。下载/本地构建旧版 EXE 每次执行前都需要行动时确认，不得把当前新版 runtime 验证代替旧版验证。
    - `release/codex-switch.exe` 在隔离 `APPDATA` / `CODEX_HOME` 且无 Vite listener 时真实启动、进入 Tauri Ready、显示 v0.3.0 并 graceful close；生产 UI 在 1200×820、900×640、390×844 完成导航/hit-test/reduced-motion/视觉检查。
-   - 文档/编码/隐私/secret/path 扫描必须完成，Trellis 最终 `check.md` 必须先达到 PASS 门；此时任务仍保持 active。不得在 tag、公开资产回下载和 updater 成功/回滚证据之前执行 finish/archive 或生成宣称完成的 DXM completion receipt。
+   - 文档/编码/隐私/secret/path 扫描必须完成。在 tag、公开资产回下载和更新成功、回滚验证完成前不得宣称发布完成。
 
 4. tag 和 release 必须指向已提交、已推送的 commit。不得用脏工作区产物发布。
 
@@ -231,19 +231,7 @@ gh pr view <PR_NUMBER> --json number,title,baseRefName,headRefName,state,isDraft
 
 8. 自动更新必须使用已发布 Release 做真实首跳烟测。以 `v0.2.1` 为例，必须从干净隔离环境中的正式 `v0.2.0` 启动，触发一键更新并证明 updater 下载的正是 Release 中的 `codex-switch.exe`，随后完成退出、替换、重启并显示 `v0.2.1`；同时复核中转站配置、会话数据和其他用户状态未被破坏。v0.3 还必须用同一路径覆盖替换锁失败后的自动回滚、旧 EXE 可重新启动以及零 helper/staging 残留。自动化不得在页面刚出现时直接调用原生命令，必须等待完整页面与 Tauri invoke bridge 就绪，并有界容忍导航时 execution context 更换；清理只允许产品正常退出、Ready ACK 或精确关闭测试自有窗口。tag-CI、Release 回下载、真实首跳或回滚任一未完成，都不得宣称发布闭环完成。
 
-9. Release 型 Trellis 任务只能在上述公开入口证据全部绑定到精确发布 commit 后收口，固定顺序为：
-
-   ```text
-   final check.md PASS
-   -> commit / push
-   -> tag / tag-CI / public Release / public asset re-download
-   -> updater success + rollback evidence
-   -> task.py finish
-   -> task.py archive <task> --no-commit
-   -> schema v2 completion receipt
-   ```
-
-   `check.md` PASS 是发布动作的前置质量门，不等于任务已归档。`finish`、`archive` 和 completion v2 不得出现在 public/updater evidence 之前；最终 receipt 必须记录真实 Git、tag、Release、公开回下载和 updater 事实，不能用 pending/计划值冒充完成证据。
+9. 发布记录须包含真实提交、tag、公开资产回下载和更新成功及回滚验证结果，并绑定同一发布提交。
 
 Release 文案必须说明用户可见变化、风险/兼容性和本次验证命令，不得用空泛“更新 release”替代。
 
@@ -258,5 +246,5 @@ Release 文案必须说明用户可见变化、风险/兼容性和本次验证�
 7. 是否创建或更新 Release；Release tag、链接和资产名称是什么。
 8. 运行过哪些测试或检查；如果没跑，要明确说明。
 9. 是否已经合并；如果已合并，要说明合并目标、PR 状态和合并提交。
-10. Release 型任务是否按 `check PASS -> commit/push/tag/public/updater evidence -> finish/archive/completion v2` 收口。
+10. 发布任务是否完成质量检查、提交与推送、标签与公开资产验证、更新成功和回滚验证。
 11. 未完成项、阻塞或风险。

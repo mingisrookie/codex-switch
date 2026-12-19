@@ -1,3 +1,4 @@
+import { errorMessage } from './operationMessages';
 import { useEffect, useRef, useState } from 'react';
 import {
   Download,
@@ -88,11 +89,11 @@ export function DiagnosticExportAction({
       if (failure.kind === 'destination' && failure.retryId) {
         setRetryId(failure.retryId);
         setError(
-          `${target === 'downloads' ? '下载目录导出失败' : '应用诊断目录导出失败'}：${failure.message}`,
+          `${target === 'downloads' ? '下载目录导出失败' : '应用诊断目录导出失败'}：${errorMessage(failure)}`,
         );
       } else {
         setRetryId(null);
-        setError(`诊断导出失败：${failure.message}`);
+        setError(`诊断导出失败：${errorMessage(failure)}`);
       }
     } finally {
       taskInFlight.current = false;
@@ -386,13 +387,4 @@ function formatBytes(bytes: number) {
 
 function formatTime(value: number | null) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '暂无';
-}
-
-function errorMessage(reason: unknown) {
-  if (reason instanceof Error) return reason.message;
-  if (reason && typeof reason === 'object' && 'message' in reason) {
-    const message = (reason as { message?: unknown }).message;
-    if (typeof message === 'string') return message;
-  }
-  return String(reason);
 }

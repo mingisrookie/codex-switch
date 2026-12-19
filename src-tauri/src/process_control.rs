@@ -220,8 +220,12 @@ impl ChatGptLaunchResult {
     }
 }
 
-#[cfg(windows)]
 pub fn close_codex_processes() -> Result<Vec<CodexProcess>, String> {
+    close_desktop_processes(false)
+}
+
+#[cfg(windows)]
+pub(crate) fn close_desktop_processes(allow_force: bool) -> Result<Vec<CodexProcess>, String> {
     let taskkill = system_tool_path("taskkill.exe")?;
     close_codex_processes_with(
         snapshot_processes,
@@ -242,6 +246,7 @@ pub fn close_codex_processes() -> Result<Vec<CodexProcess>, String> {
         },
         || thread::sleep(GRACEFUL_CLOSE_POLL_INTERVAL),
         GRACEFUL_CLOSE_POLL_ATTEMPTS,
+        allow_force,
     )
 }
 
@@ -784,7 +789,7 @@ fn system_tool_path(name: &str) -> Result<PathBuf, String> {
 }
 
 #[cfg(not(windows))]
-pub fn close_codex_processes() -> Result<Vec<CodexProcess>, String> {
+pub(crate) fn close_desktop_processes(_allow_force: bool) -> Result<Vec<CodexProcess>, String> {
     Err("ChatGPT process control is not supported on this platform".to_string())
 }
 
@@ -801,6 +806,7 @@ fn close_codex_processes_with<List, Kill, Wait>(
     mut kill_process: Kill,
     mut wait: Wait,
     graceful_poll_attempts: usize,
+    allow_force: bool,
 ) -> Result<Vec<CodexProcess>, String>
 where
     List: FnMut() -> Result<Vec<CodexProcess>, String>,
@@ -811,11 +817,8 @@ where
     if processes.is_empty() {
         return Ok(processes);
     }
-    for process in processes
-        .iter()
-        .filter(|process| is_managed_app_root(&process.image_name))
-    {
-        let _ = kill_process(process, false);
+    for process in managed_app_roots(&processes) {
+        let _ = kill_process(&process, false);
     }
 
     let mut managed_processes = processes
@@ -842,6 +845,9 @@ where
 
     if survivors.is_empty() {
         return Ok(processes);
+    }
+    if !allow_force {
+        return Err("desktop graceful close timed out".to_string());
     }
     let failed_pids = survivors
         .iter()
@@ -1495,6 +1501,23 @@ mod tests {
     }
 
     #[test]
+    fn timeout_without_consent_never_forces_a_desktop_process() {
+        let root = process("ChatGPT.exe", 1234);
+        let error = close_codex_processes_with(
+            || Ok(vec![root.clone()]),
+            |_, force| {
+                assert!(!force);
+                TaskkillResult::Succeeded
+            },
+            || {},
+            0,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(error, "desktop graceful close timed out");
+    }
+
+    #[test]
     fn graceful_close_targets_roots_without_forcing_or_killing_standalone_codex() {
         let root = process("ChatGPT.exe", 1234);
         let child = child_process("codex.exe", 5678, 1234);
@@ -1518,6 +1541,7 @@ mod tests {
             },
             || *waits.borrow_mut() += 1,
             2,
+            true,
         )
         .expect("the managed process tree should be confirmed closed");
 
@@ -1556,6 +1580,7 @@ mod tests {
             },
             || panic!("unproven reused processes must not enter the grace poll"),
             2,
+            true,
         )
         .unwrap();
 
@@ -1584,6 +1609,7 @@ mod tests {
             },
             || panic!("a reused PID must not enter the grace poll"),
             2,
+            true,
         )
         .unwrap();
 
@@ -1617,6 +1643,7 @@ mod tests {
             },
             || panic!("zero poll attempts should not wait"),
             0,
+            true,
         )
         .expect_err("an unverifiable managed descendant must block the mutation");
 
@@ -1652,6 +1679,7 @@ mod tests {
             },
             || *waits.borrow_mut() += 1,
             2,
+            true,
         )
         .expect("all processes should be confirmed closed");
 
@@ -1687,6 +1715,7 @@ mod tests {
             },
             || *waits.borrow_mut() += 1,
             2,
+            true,
         )
         .expect("the force fallback should close the surviving root");
 
@@ -1714,6 +1743,7 @@ mod tests {
             },
             || panic!("no wait is needed after the root exits"),
             2,
+            true,
         )
         .expect("the process may have exited before taskkill completed");
 
@@ -1749,6 +1779,7 @@ mod tests {
             },
             || panic!("zero poll attempts should force immediately"),
             0,
+            true,
         )
         .expect_err("a surviving Codex process must fail the close operation");
 
@@ -1777,6 +1808,7 @@ mod tests {
             |_, _| TaskkillResult::Succeeded,
             || panic!("zero poll attempts should force immediately"),
             0,
+            true,
         )
         .expect_err("exit status alone must not prove that the process exited");
 
@@ -1801,6 +1833,7 @@ mod tests {
             |_, _| TaskkillResult::Succeeded,
             || panic!("verification should fail before waiting"),
             0,
+            true,
         )
         .expect_err("the close operation needs a successful verification scan");
 

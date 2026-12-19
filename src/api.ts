@@ -505,14 +505,20 @@ export function closeCodexProcesses() {
   return invokeMutation<CodexProcess[]>('close_codex_processes');
 }
 
+export function inspectSwitchProcesses() {
+  return invoke<[managed: number, standalone: number]>('inspect_switch_processes');
+}
+
 export function switchRuntime(
   runtimeId: RuntimeKind,
   onProgress: (event: RuntimeSwitchProgress) => void,
+  allowForceClose?: boolean,
 ) {
   const onProgressChannel = new Channel<RuntimeSwitchProgress>(onProgress);
   return invokeMutation<RuntimeSwitchResult>('switch_runtime', {
     runtimeId,
     relayPreference: null,
+    allowForceClose: allowForceClose ?? null,
     onProgress: onProgressChannel,
   });
 }

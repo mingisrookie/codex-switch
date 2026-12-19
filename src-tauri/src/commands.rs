@@ -4416,15 +4416,6 @@ pub fn upsert_relay_runtime(input: RelayRuntimeInput) -> Result<RuntimeMetadata,
                     .encoded()
                 },
             )?;
-            if input.model.trim().is_empty() {
-                return Err(CommandFailure::new(
-                    CommandErrorCode::ProviderCapabilityInvalid,
-                    "relay model is required",
-                    "providerCapabilityPreflight",
-                    CommandRecoverability::Reconfigure,
-                )
-                .encoded());
-            }
             record_diagnostic_phase(diagnostic.as_ref(), "apply");
             RuntimeStore::from_default_root()?.upsert_relay(input, &managed_codex_home()?)
         })();
@@ -4456,6 +4447,11 @@ pub fn upsert_relay_runtime(input: RelayRuntimeInput) -> Result<RuntimeMetadata,
         "commands.save_relay.failed",
     );
     correlate_mutation_result(result, diagnostic.as_ref())
+}
+
+#[tauri::command]
+pub fn inspect_switch_processes() -> Result<(usize, usize), String> {
+    list_process_inventory().map(|(managed, standalone)| (managed.len(), standalone.len()))
 }
 
 #[tauri::command]
@@ -4510,6 +4506,7 @@ pub async fn launch_chatgpt() -> Result<ChatGptLaunchReceipt, String> {
 pub async fn switch_runtime(
     runtime_id: String,
     _relay_preference: Option<RelaySwitchPreference>,
+    allow_force_close: Option<bool>,
     on_progress: Channel<RuntimeSwitchProgress>,
 ) -> Result<RuntimeSwitchResult, String> {
     let diagnostic = begin_command_diagnostic("switchRuntime");
@@ -4517,7 +4514,12 @@ pub async fn switch_runtime(
     let worker_progress = on_progress.clone();
     let worker_diagnostic = diagnostic.clone();
     let result = match tauri::async_runtime::spawn_blocking(move || {
-        switch_runtime_blocking(runtime_id, worker_progress, worker_diagnostic)
+        switch_runtime_blocking(
+            runtime_id,
+            allow_force_close,
+            worker_progress,
+            worker_diagnostic,
+        )
     })
     .await
     {
@@ -5012,6 +5014,7 @@ fn relay_validation_without_network(runtime_id: &str) -> RelayValidationStatus {
 
 fn switch_runtime_blocking(
     runtime_id: String,
+    allow_force_close: Option<bool>,
     on_progress: Channel<RuntimeSwitchProgress>,
     diagnostic: Option<DiagnosticOperation>,
 ) -> Result<RuntimeSwitchResult, String> {
@@ -5087,6 +5090,7 @@ fn switch_runtime_blocking(
         &store,
         &current_home,
         &runtime_id,
+        allow_force_close,
         |phase, message| {
             emit_runtime_switch_progress_diagnostic(
                 &on_progress,
@@ -8779,7 +8783,7 @@ mod tests {
         }
 
         let on_progress = Channel::<RuntimeSwitchProgress>::new(|_| Ok(()));
-        assert_future(switch_runtime("relay".to_string(), None, on_progress));
+        assert_future(switch_runtime("relay".to_string(), None, None, on_progress));
     }
 
     #[test]

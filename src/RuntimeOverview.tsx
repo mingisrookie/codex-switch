@@ -116,7 +116,7 @@ export function RuntimeCard({
   const unavailable = runtimeDomainStatus !== 'ready' ? domainStatusText(runtimeDomainStatus) : null;
   const rows = [
     ['请求地址', unavailable ?? runtime?.baseUrl ?? (account ? 'OpenAI 官方服务' : '尚未配置')],
-    ['模型', unavailable ?? runtime?.model ?? (account ? '跟随 ChatGPT 配置' : '尚未配置')],
+    ['模型', unavailable ?? runtime?.model ?? (account ? '跟随 ChatGPT 配置' : runtime ? '跟随客户端' : '尚未配置')],
     account ? ['认证方式', 'ChatGPT 官方登录']
       : ['传输协议', unavailable ?? (runtime ? transportLabel(runtime.relayTransport) : 'HTTP Responses（默认）')],
   ];

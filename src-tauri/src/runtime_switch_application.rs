@@ -3,7 +3,7 @@ use std::{cell::Cell, path::Path};
 use crate::{
     operation_log::timestamp_millis,
     process_control::{
-        cache_chatgpt_launch_target, close_codex_processes, list_codex_process_inventory,
+        cache_chatgpt_launch_target, close_desktop_processes, list_codex_process_inventory,
         CodexProcess,
     },
     request_route_switcher::{
@@ -32,6 +32,7 @@ pub(crate) fn execute_runtime_switch_route<Progress>(
     store: &RuntimeStore,
     current_home: &Path,
     runtime_id: &str,
+    allow_force_close: Option<bool>,
     mut progress: Progress,
 ) -> RuntimeSwitchExecution
 where
@@ -63,15 +64,21 @@ where
                                 .to_string(),
                         );
                     }
+                    if !processes.is_empty() && allow_force_close.is_none() {
+                        failure_reason.set(RuntimeSwitchFailureReason::ProcessCloseFailed);
+                        return Err("desktop close confirmation required".to_string());
+                    }
                     capture_launch_target_once(&mut launch_target_captured, || {
                         cache_chatgpt_launch_target().is_ok()
                     });
                     Ok(processes)
                 },
                 || {
-                    close_codex_processes().map(|_| ()).inspect_err(|_| {
-                        failure_reason.set(RuntimeSwitchFailureReason::ProcessCloseFailed);
-                    })
+                    close_desktop_processes(allow_force_close.unwrap_or(false))
+                        .map(|_| ())
+                        .inspect_err(|_| {
+                            failure_reason.set(RuntimeSwitchFailureReason::ProcessCloseFailed);
+                        })
                 },
                 &mut progress,
             );
@@ -184,7 +191,10 @@ where
     if !processes.is_empty() {
         progress(
             RuntimeSwitchPhase::ClosingApp,
-            Some(format!("Closing {} ChatGPT process(es)", processes.len())),
+            Some(format!(
+                "正在请求桌面应用退出（{} 个相关进程）",
+                processes.len()
+            )),
         );
         close_managed_processes()?;
     }

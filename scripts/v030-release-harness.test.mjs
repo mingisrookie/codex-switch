@@ -422,10 +422,7 @@ test("source-input manifest covers release inputs and excludes generated artifac
   assert.equal(names.has("public/favicon.ico"), true);
   assert.equal(names.has("rust-toolchain.toml"), true);
   assert.equal(names.has("src/App.tsx"), true);
-  assert.equal(
-    names.has(".trellis/spec/backend/database-guidelines.md"),
-    fs.existsSync(path.resolve(".trellis/spec")),
-  );
+  assert.equal([...names].some((name) => name.startsWith(".trellis/")), false);
   assert.equal(names.has("docs/USER_GUIDE.md"), true);
   assert.equal(names.has("docs/SECURITY.md"), true);
   assert.equal([...names].some((name) => name.startsWith("src-tauri/target/")), false);

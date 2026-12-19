@@ -1037,6 +1037,28 @@ span.section-icon svg {
   animation: task-dialog-enter 240ms cubic-bezier(0.2, 0.85, 0.3, 1) both;
 }
 
+.switch-task-dialog.action-dialog {
+  width: min(490px, calc(100vw - 40px));
+  place-self: center;
+  max-height: calc(100dvh - 40px);
+  border-radius: 18px;
+  padding: clamp(18px, 4vw, 26px);
+  grid-template-rows: none;
+  gap: 18px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.action-dialog h2 { display: flex; gap: 10px; align-items: center; font-size: 19px; margin: 0; }
+.action-dialog h2 svg { color: var(--danger); }
+.action-dialog p, .switch-force-choice small, .error-detail { margin: 0; color: var(--muted); line-height: 1.6; }
+.action-dialog .form-actions { margin: 0; display: flex; justify-content: end; flex-wrap: wrap; gap: 10px; }
+.switch-force-choice { display: flex; gap: 10px; align-items: start; line-height: 1.6; cursor: pointer; }
+.switch-force-choice input { width: 16px; height: 16px; flex: none; margin-top: 3px; }
+.switch-force-choice small { display: block; margin-top: 4px; }
+.error-detail { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.error-detail summary { cursor: pointer; }
+.switch-task-footer button { flex-shrink: 0; }
+
 .switch-task-dialog.failed {
   border-color: rgba(194, 56, 56, 0.7);
 }
@@ -2713,6 +2735,10 @@ span.section-icon svg {
 
 .relay-config-panel .form-actions { justify-content: end; margin-top: 0; }
 .relay-config-panel .form-field input { border-radius: 8px; }
+
+.relay-advanced { grid-column: 1 / -1; min-width: 0; }
+.relay-advanced summary { color: var(--muted); font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.relay-advanced[open] > :is(label, fieldset) { margin-top: 14px; }
 
 .relay-transport-fieldset {
   min-width: 0;

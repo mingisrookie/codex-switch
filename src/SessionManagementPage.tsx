@@ -74,7 +74,7 @@ export function SessionManagementPage({
     function focusSearch(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
         || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'f') return;
-      if (document.querySelector('[role="dialog"], [role="combobox"][aria-expanded="true"]')) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="combobox"][aria-expanded="true"]')) return;
       event.preventDefault();
       searchRef.current?.focus();
       searchRef.current?.select();

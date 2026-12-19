@@ -424,10 +424,10 @@ describe('RuntimeSwitchProgressPanel', () => {
   });
 
   it.each([
-    ['officialAuthRequired' as const, 'Account 请求端需要现有的 ChatGPT 官方登录'],
-    ['standaloneWriterActive' as const, '检测到独立 Codex CLI/工作进程仍在写入'],
+    ['officialAuthRequired' as const, '切换到官方账号前，请先在桌面应用中登录 ChatGPT'],
+    ['standaloneWriterActive' as const, '检测到独立 Codex 任务仍在运行'],
     ['sessionViewUnavailable' as const, '会话数据库视图缺失、冲突或无法证明所有权'],
-    ['mutationBusy' as const, '另一个真实写入任务正在执行'],
+    ['mutationBusy' as const, '另一个任务正在写入数据'],
   ])('renders actionable typed switch guidance for %s', (reason, guidance) => {
     renderPanel({
       status: 'failed',
@@ -442,6 +442,15 @@ describe('RuntimeSwitchProgressPanel', () => {
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain(guidance);
     expect(alert.textContent).toContain('raw backend detail');
+  });
+
+  it.each(['rollbackFailed' as const, undefined])('never offers retry after an unsafe or missing terminal %s', (outcome) => {
+    render(<RuntimeSwitchProgressPanel
+      flow={{ status: 'failed', target: 'relay', events: [{ phase: 'failed', timestampMs: 12, outcome }], startedAtMs: 10 }}
+      onClose={vi.fn()} onContinue={vi.fn()} onRetryLaunch={vi.fn()}
+    />);
+    expect(screen.queryByRole('button', { name: '重新检测并重试' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('请先不要重新打开 ChatGPT');
   });
 
   it('allows terminal Escape dismissal and traps reverse Tab inside the dialog', () => {

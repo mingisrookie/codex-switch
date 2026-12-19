@@ -69,6 +69,8 @@ pub struct RuntimeMetadata {
     pub base_url: Option<String>,
     pub model: Option<String>,
     #[serde(default)]
+    clear_model_on_apply: bool,
+    #[serde(default)]
     pub relay_transport: RelayTransport,
     pub created_at_ms: u128,
     #[serde(default)]
@@ -84,6 +86,7 @@ pub struct RuntimeMetadata {
 pub struct RelayRuntimeInput {
     pub base_url: String,
     pub api_key: String,
+    #[serde(default)]
     pub model: String,
     #[serde(default)]
     pub transport: RelayTransport,
@@ -99,7 +102,7 @@ pub struct RuntimeFiles {
 pub struct RelayConnection {
     pub base_url: String,
     pub api_key: String,
-    pub model: String,
+    pub model: Option<String>,
     pub transport: RelayTransport,
 }
 
@@ -182,6 +185,7 @@ impl RuntimeStore {
             kind: RuntimeKind::Plus,
             base_url: None,
             model: read_model_from_config(&config),
+            clear_model_on_apply: false,
             relay_transport: crate::provider_capability::RelayTransport::Http,
             created_at_ms,
             last_used_at_ms: None,
@@ -199,9 +203,7 @@ impl RuntimeStore {
     ) -> Result<RuntimeMetadata, String> {
         let normalized_base_url = normalize_base_url(&input.base_url)?;
         let model = input.model.trim();
-        if model.is_empty() {
-            return Err("relay model is required".to_string());
-        }
+        let model = (!model.is_empty()).then_some(model);
         let existing = self.load_existing_metadata(RELAY_RUNTIME_ID)?;
         if input.api_key.trim().is_empty() {
             let existing_base_url = existing
@@ -246,7 +248,12 @@ impl RuntimeStore {
             name: "API 中转站".to_string(),
             kind: RuntimeKind::Relay,
             base_url: Some(normalized_base_url),
-            model: Some(model.to_string()),
+            model: model.map(str::to_owned),
+            // An explicit override must be removed once before client choices are ignored.
+            clear_model_on_apply: model.is_none()
+                && existing
+                    .as_ref()
+                    .is_some_and(|old| old.model.is_some() || old.clear_model_on_apply),
             relay_transport: input.transport,
             created_at_ms,
             last_used_at_ms: existing
@@ -344,6 +351,7 @@ impl RuntimeStore {
     pub fn mark_used(&self, runtime_id: &str) -> Result<RuntimeMetadata, String> {
         let (mut metadata, _) = self.load_runtime_bundle(runtime_id)?;
         metadata.last_used_at_ms = Some(timestamp_millis()?);
+        metadata.clear_model_on_apply = false;
         self.write_metadata_and_bundle(runtime_id, &metadata)?;
         Ok(metadata)
     }
@@ -370,9 +378,7 @@ impl RuntimeStore {
         let base_url =
             provider_config_string(&files.config_toml, MANAGED_RELAY_PROVIDER_ID, "base_url")?
                 .ok_or_else(|| "relay base URL is missing".to_string())?;
-        let model = config_string(&files.config_toml, "model")?
-            .filter(|model| !model.trim().is_empty())
-            .ok_or_else(|| "relay model is missing".to_string())?;
+        let model = metadata.model;
         let auth = serde_json::from_slice::<JsonValue>(&files.auth_json)
             .map_err(|error| format!("failed to parse stored relay auth: {error}"))?;
         let api_key = auth
@@ -889,7 +895,7 @@ pub(crate) fn relay_api_key_from_auth(auth: &[u8]) -> Result<String, String> {
 fn relay_config_template(
     base_config: &str,
     base_url: &str,
-    model: &str,
+    model: Option<&str>,
     transport: RelayTransport,
 ) -> Result<String, String> {
     if !base_config.trim().is_empty() {
@@ -898,7 +904,9 @@ fn relay_config_template(
     }
     let mut doc = DocumentMut::new();
 
-    doc["model"] = value(model);
+    if let Some(model) = model {
+        doc["model"] = value(model);
+    }
     doc["model_provider"] = value(MANAGED_RELAY_PROVIDER_ID);
 
     let provider = provider_table_mut(&mut doc, MANAGED_RELAY_PROVIDER_ID)?;
@@ -1047,7 +1055,8 @@ fn runtime_binding_matches(
             let stored_provider = document_string(&stored, "model_provider");
             Ok(stored_provider == Some(MANAGED_RELAY_PROVIDER_ID)
                 && document_string(&live, "model_provider") == stored_provider
-                && live_model == stored_model
+                && (live_model == stored_model
+                    || (stored_model.is_none() && !runtime.clear_model_on_apply))
                 && provider_config_fingerprint(&live, MANAGED_RELAY_PROVIDER_ID)
                     == expected_provider)
         }
@@ -1205,7 +1214,9 @@ mod tests {
             &files.config_toml,
             RuntimeConfigKind::Relay,
             Some(&key),
-            true,
+            fs::read(home.join("auth.json")).is_ok_and(|auth| {
+                super::auth_mode_from_bytes(&auth).unwrap().as_deref() == Some("chatgpt")
+            }),
             metadata.relay_transport.supports_websockets(),
         )
         .unwrap();
@@ -1946,6 +1957,43 @@ mod tests {
     }
 
     #[test]
+    fn optional_relay_model_clears_override_once_and_accepts_client_selection() {
+        let home = tempdir().unwrap();
+        let config = home.path().join("config.toml");
+        fs::write(&config, "model = \"account\"\n").unwrap();
+        let root = tempdir().unwrap();
+        let store = RuntimeStore::new(root.path().join("runtimes"));
+        let mut input: super::RelayRuntimeInput = serde_json::from_str(
+            r#"{"baseUrl":"https://relay.example.com/v1","apiKey":"fixture"}"#,
+        )
+        .unwrap();
+        let saved = store.upsert_relay(input.clone(), home.path()).unwrap();
+        assert_eq!(saved.model, None);
+        assert_eq!(store.load_relay_connection().unwrap().model, None);
+        activate_relay_route(&store, home.path());
+        assert!(!fs::read_to_string(&config).unwrap().contains("model ="));
+        input.api_key.clear();
+        input.model = "  explicit  ".into();
+        store.upsert_relay(input.clone(), home.path()).unwrap();
+        activate_relay_route(&store, home.path());
+        assert_eq!(
+            store.load_relay_connection().unwrap().model.as_deref(),
+            Some("explicit")
+        );
+        input.model = "   ".into();
+        store.upsert_relay(input, home.path()).unwrap();
+        let confidence = || store.detect_active_runtime(home.path()).unwrap().confidence;
+        assert_eq!(confidence(), RuntimeConfidence::Mode);
+        activate_relay_route(&store, home.path());
+        assert_eq!(confidence(), RuntimeConfidence::Exact);
+        store.mark_used(RELAY_RUNTIME_ID).unwrap();
+        let live = fs::read_to_string(&config).unwrap();
+        assert!(!live.contains("model ="));
+        fs::write(&config, format!("model = \"client\"\n{live}")).unwrap();
+        assert_eq!(confidence(), RuntimeConfidence::Exact);
+    }
+
+    #[test]
     fn changed_saved_relay_base_url_is_not_exact_until_live_config_is_applied() {
         let home = tempdir().unwrap();
         fs::write(
@@ -2170,7 +2218,7 @@ mod tests {
 
         assert_eq!(connection.base_url, "https://relay.example.com/v1");
         assert_eq!(connection.api_key, "sk-legacy-secret");
-        assert_eq!(connection.model, "legacy-model");
+        assert_eq!(connection.model.as_deref(), Some("legacy-model"));
     }
 
     #[test]
@@ -2251,7 +2299,7 @@ mod tests {
 
         assert_eq!(connection.base_url, "https://old.example.com/v1");
         assert_eq!(connection.api_key, "sk-new-secret");
-        assert_eq!(connection.model, "old");
+        assert_eq!(connection.model.as_deref(), Some("old"));
     }
 
     #[test]
@@ -2512,6 +2560,7 @@ mod tests {
             kind: RuntimeKind::Relay,
             base_url: Some("https://relay.example.com/v1".to_string()),
             model: Some("new".to_string()),
+            clear_model_on_apply: false,
             relay_transport: crate::provider_capability::RelayTransport::Http,
             created_at_ms: 1,
             last_used_at_ms: None,

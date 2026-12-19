@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { ReportActionError } from './OperationErrorDialog';
+import { errorMessage, rawMessage } from './operationMessages';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArchiveRestore,
@@ -163,6 +166,7 @@ export function SessionStorageManagementPage({
   onBusyChange = () => undefined,
   dependencies = defaultDependencies,
 }: SessionStorageManagementPageProps) {
+  const reportError = useContext(ReportActionError);
   const [report, setReport] = useState(initialReport);
   const [control, setControl] = useState<SessionStorageControlState | null>(null);
   const [controlLoading, setControlLoading] = useState(true);
@@ -329,7 +333,8 @@ export function SessionStorageManagementPage({
       const value = await action();
       await onSuccess(value);
     } catch (reason) {
-      setError(errorMessage(reason));
+      if (reportError) reportError({ title: label + '失败', message: rawMessage(reason) });
+      else setError(errorMessage(reason));
     } finally {
       setBusy(null);
       onBusyChange(null);
@@ -1034,14 +1039,8 @@ function formatLocalTimestamp(value: number) {
   return new Date(value).toLocaleString('zh-CN', { hour12: false });
 }
 
-function errorMessage(reason: unknown) {
-  if (reason instanceof Error) return reason.message;
-  if (typeof reason === 'string') return reason;
-  return '操作失败，请查看本地诊断。';
-}
-
 function isShadowScanAlreadyRunning(reason: unknown) {
-  return errorMessage(reason).toLowerCase().includes(shadowScanAlreadyRunningMessage);
+  return rawMessage(reason).toLowerCase().includes(shadowScanAlreadyRunningMessage);
 }
 
 function isRestoreImportReceipt(receipt: StorageActionReceipt | null): receipt is RestoreImportReceipt {

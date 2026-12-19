@@ -171,7 +171,7 @@ describe('DiagnosticPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '导出本次诊断' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
-      '诊断导出失败：diagnostic JSONL contains internal corruption',
+      '诊断导出失败：诊断日志包含损坏的记录，无法生成诊断包。',
     );
     expect(screen.queryByRole('button', { name: '改存应用诊断目录' })).toBeNull();
     expect(screen.getByRole('button', { name: '导出本次诊断' })).toBeTruthy();
@@ -209,7 +209,7 @@ describe('DiagnosticPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '导出本次诊断' }));
     fireEvent.click(await screen.findByRole('button', { name: '改存应用诊断目录' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('fallback unavailable');
+    expect((await screen.findByRole('alert')).textContent).toContain('保存位置不可用，请检查目录权限或更换位置。');
     fireEvent.click(screen.getByRole('button', { name: '重试下载目录' }));
 
     expect(await screen.findByText('诊断包已保存')).toBeTruthy();

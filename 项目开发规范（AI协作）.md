@@ -53,14 +53,9 @@
 | `scaffold only` / `先别问` | 只补模板，不 grill |
 | `只分析` / `先看看` | 只读，不初始化、不改文件 |
 
-### 0.4 Trellis 使用边界
+### 0.4 项目协作
 
-Trellis 是中大型任务记忆层，不替代 DXM。
-
-- 小修、只读排查、单点 bug、轻量文档调整：默认 DXM inline，不建 Trellis task。
-- 新功能、多模块、架构变化、跨文件重构、长周期任务、需求不清楚：先 project-grill，再建议或创建 Trellis task。
-- Trellis PRD 必须写入 `.trellis/tasks/<task>/prd.md`；不能只依赖聊天上下文。
-- Trellis 不能自动 stage、commit、push 或创建/合并 PR；Git 操作必须得到用户明确授权。
+按项目 AGENTS.md 直接推进已授权的工作。保留既有安全、验证、Git 和发布授权要求。
 
 ### 0.5 开发方案与开发清单
 
@@ -133,6 +128,7 @@ preflight -> plan -> capacity -> backup -> apply -> verify -> persist terminal -
 - 请求路由切换是上面快照合同的显式窄例外：`validate target-specific auth/config state + local Relay config -> close -> replan config/session view -> atomic config apply -> verify auth absence/bytes + route -> persist provenance/terminal`。Account 目标必须有官方 `auth_mode = chatgpt`；Relay 目标允许 `auth.json` 缺失或为可解析的非官方状态，并允许 live `config.toml` 缺失。路由 mutation 不得执行 Relay 链接状态或 `/models` 网络探测，不得扫描/复制会话正文、创建 checkpoint、执行 provider slot GC 或写/创建 `auth.json`；配置写后的失败必须把原始 `config.toml` 恢复为原字节或原先的缺失状态，但回滚前必须证明 live config 仍是本次写入字节，检测到外部替换时不得覆盖或删除外部文件。成功后只在 terminal 外排队 coalesced Shadow，不得阻塞用户切换。
 - 请求端切换、一次性迁移、冲突切换、离线 GC、待恢复导入、显式降级、恢复可见、手工 Full 和完整恢复必须在最后 live 写入前确认全部 ChatGPT/Codex writer 已关闭；独立 `codex.exe` CLI 是 fail-closed 阻断信号，不得被工具结束。v0.3 不暴露会话硬删除命令或 UI。
 - 所有会创建安全快照的 mutation 必须在第一份新快照前完成受管 root 冲突检查与容量预检。手工 Full 与 restore safety 使用既有加密 scope；v0.3 迁移使用用户选择位置的完整未加密备份，并必须实际恢复验证。旧 v0.2.x hard-delete 快照合同只允许存在于 test fixture，不得据此注册生产命令或恢复 UI 入口。路径/卷解析、算术溢出或容量不足始终零目标写入，禁止边删边腾空间。
+- 切换前先展示桌面进程占用和关闭风险，确认后由后端预检并尝试正常关闭。强制选项仅本次有效且默认关闭，独立 CLI 始终阻断。主动操作失败使用可关闭的中文页面浮层，切换失败留在原任务层，字段校验和后台刷新错误就地显示。
 - Windows 关闭态操作必须基于 ToolHelp PID/PPID 关系证明受管进程树，只把 `ChatGPT.exe` / `OpenAI.Codex.exe` 作为受管根，不得按模糊进程名误杀独立 `codex.exe` CLI。需要自动重启时，关闭前对所有受管根尝试捕获且统一验证唯一 AppUserModelID；成功捕获后可把仅属于内置 allowlist 的 AUMID 以版本化、受限大小 regular-file 记录持久化到应用数据目录，用于下次无运行进程时消除 ChatGPT/Codex 双注册歧义。持久记录损坏、篡改、失效或不再注册必须 fail closed，缺失时只有注册表结果唯一才可使用；不得猜测 EXE/PATH。目标缺失/冲突不得阻断已经成功的运行态切换，而是在终态返回 typed launch warning。切换完成后只允许通过 Windows 原生应用激活接口启动并重新验证同一身份，不得执行 PATH 中同名程序或前端传入的路径/命令。
 - 请求路由 mutation 禁止创建任何 checkpoint 或永久正文适配文件。旧 v0.2 增量/完全同步只允许作为升级迁移、显式降级和契约测试兼容实现存在，不能从 v0.3 日常 command 到达；旧 hard-delete 实现同样只能由测试 fixture 触达。手工 Full 和 restore safety 继续使用既有 scope，恢复可见使用单根 `StateOnly`。
 - 旧“完全同步”wire 必须保持删除；日常“会话合并与修复”在 canonical 未就绪时 typed blocked，迁移后只处理 Missing/Equal/EqualExceptProvider/Prefix 与数据库视图修复。Divergent/Unknown、索引异常、缺失正文、工具链损坏和来源不明文件只进入冲突或脱敏排查，不 fallback 到 legacy 全量物化。
@@ -246,7 +242,7 @@ Skill 的服务 URL 与 Key 属于用户配置而不是包内容。URL 在前后
 - Windows 单文件自更新必须只接受唯一固定名称的 Release EXE，要求 GitHub SHA-256 digest，按元数据大小和全量流式 hash 双重验证；下载 URL 从固定仓库和已验证 tag 推导，只允许 HTTPS GitHub Release 资产重定向。v0.2.1 下载连接超时为 30 秒、总下载超时为 10 分钟；helper readiness 超时必须 kill + wait，staging 清理必须有界重试。当前 EXE 复制为同版本 helper，父进程只能在 helper 完成计划/路径/hash/进程句柄预检并写入 readiness 后退出。
 - 公开 UI 和窗口标题使用 ChatGPT Switch；GitHub Release 必须只有一个可执行资产且继续命名为 `codex-switch.exe`，允许另附只读 `codex-switch.cdx.json`。v0.1.9 updater 固定选择该 EXE 名称，未经兼容迁移不得改为 `chatgpt-switch.exe`。
 - EXE 替换必须在目标目录同卷完成：先写 replacement 并复核 hash，再备份旧 EXE、激活 replacement。新进程必须在 Tauri `RunEvent::Ready` 后写入绑定受控 plan、状态与目标 hash 的 ACK；helper 在 ACK 前保留 backup，早退/超时必须终止新进程并恢复旧 EXE。staging 名必须来自 Windows CSPRNG，目录按当前 token 是否 elevated 施加只允许 SYSTEM/Administrators 或 SYSTEM/owner 的受限 DACL，并在准备和 helper 执行期间持有目录句柄。replacement 的每个不可逆阶段必须先后持久化并校验 journal，重入时按 journal 和旧/新 hash 决定继续或回滚。debug 和非 Windows 构建必须明确拒绝真实安装。
-- Release 型 Trellis 任务必须遵守不可倒置的收口顺序：最终 `check.md` 先满足 PASS 门并保持任务 active；随后提交、推送、创建 tag，完成 tag-CI、公开 Release 回下载和 updater 成功/回滚证据；只有这些公开入口证据都绑定到精确发布 commit 后，才允许依次执行 `task.py finish`、`task.py archive <task> --no-commit` 并生成/校验 schema v2 completion receipt。不得在 public/updater 证据之前归档任务或写一个宣称完成的 receipt。
+- 发布前完成质量检查。只有 tag-CI、公开资产回下载、更新成功与回滚证据都绑定到精确发布提交，才可报告发布完成。
 
 ## 3. 测试规范
 
@@ -296,7 +292,7 @@ npm run check:release
 - legacy 会话同步测试继续覆盖 source 尾/session ID/len/hash 漂移、抢先 Create、完整 import、provider marker/slot 幂等、divergence 与旧文件 byte/hash/mtime；同时必须有 reachability 测试证明这些 provider materializer 不从 v0.3 普通 route/merge command 调用。连续切换 100 次必须保持永久 provider 正文新增为 0。
 - v0.3 canonical 对抗矩阵必须覆盖：Equal/EqualExceptProvider/双向 Prefix/双尾、消息乱序、缺失工具结果、非法 JSONL、marker 缺失/伪造/hash 漂移、三份以上同 ID、文件名时间反向；主库/Account/Relay/Shared/legacy/backup/WAL 引用；扫描后新增引用、删除前引用变化；Desktop/CLI append、双进程分叉、扫描中再次切换、hash 间变化、数据库提交竞争；每个迁移阶段崩溃、强杀/重启、磁盘满、占用、权限/SQLite 写失败、恢复包损坏、回滚中断；迁移/GC/降级重试幂等。任一有效消息丢失、工具关系损坏、引用中文件删除、分叉误合并或并发误删都阻断发布。
 - 备份前端测试必须覆盖旧扫描 pending 时 queued rerun 的最终状态、按需列表不再裁成 5 项、Full 删除二次确认/回执，以及恢复点删除后刷新显示更旧候选；不得只验证 invoke 次数。
-- Windows 进程控制测试必须覆盖 PID reuse、受管根/后代、独立 CLI 阻断、最后写前复检、温和关闭与强制兜底；ChatGPT launch 还必须覆盖 AUMID 缺失/冲突、已运行、原生激活失败、验证超时和成功后同身份根出现，禁止 PATH/任意 EXE fallback。updater 测试必须覆盖 30 秒/10 分钟超时合同、helper kill + wait、cleanup retry、DACL、目录句柄、journal 中断、hash 篡改和 Ready ACK。
+- Windows 进程控制测试必须覆盖 PID reuse、受管根/后代、独立 CLI 阻断、最后写前复检、正常关闭、未授权超时停止与明确授权后强制关闭；ChatGPT launch 还必须覆盖 AUMID 缺失/冲突、已运行、原生激活失败、验证超时和成功后同身份根出现，禁止 PATH/任意 EXE fallback。updater 测试必须覆盖 30 秒/10 分钟超时合同、helper kill + wait、cleanup retry、DACL、目录句柄、journal 中断、hash 篡改和 Ready ACK。
 - 容量测试必须覆盖迁移完整备份 + SQLite workspace + staging 的同卷/跨卷 reserve、`u64` overflow、缺失子目录 ancestor 查询，以及空间不足时在 ChatGPT close/第一份备份/任何 JSONL 发布前零写入；禁止边删除旧副本边腾迁移空间。
 - 会话性能回归必须证明普通切换不等待全库 scan，连续切换不增加正文文件；Shadow 缓存命中只作为性能证据，不能作为删除证据。合成大 Home 不得被误述为真实 ChatGPT 重索引 wall-clock。
 - 前端生产验证必须覆盖 1200×820、900×640、390×844，逐档检查无横向溢出、主导航/关键按钮 hit-test、存储页 `aria-current` 往返、reduced-motion、中文与 console error；packed EXE 必须在隔离 `APPDATA`/`CODEX_HOME` 且无 Vite listener 时真实启动并 graceful close。每个发布候选还必须分别验证 initialized Home 与真正 fresh Home；fresh Home 要求 auth/config/state DB 保持缺失、运行态为 `unknown`、连续性队列为空。首轮连续性初始化占用 mutation guard 时全部写操作必须保持禁用，settle 后恢复；CDP/updater 验证必须等待 Tauri invoke bridge、连续性域与完整页面就绪后再调用命令，并对导航期间 execution-context 更换做有界重试。
@@ -362,21 +358,3 @@ npm run check:release
 4. 是否提交、提交号是什么。
 5. 是否推送、推送到哪个分支。
 6. 如果有未完成项、未运行测试或残余风险，必须明确说出。
-
-<!-- DXM-TRELLIS:START -->
-
-## DXM + Trellis 协作规则
-
-Trellis 只用于中大型开发任务的 PRD、任务状态和检查沉淀。默认路由：
-
-| 场景 | 默认处理 |
-| --- | --- |
-| 只分析 / 先看看 | 只读，不建 task |
-| 小修 / 单点 bug / 单文件文档调整 | DXM inline，不建 task |
-| 新功能 / 多模块 / 架构 / 跨文件 / 长周期 | project-grill 后建 Trellis task |
-| 需求不清楚但会继续开发 | 先 grill-with-docs，再决定是否建 task |
-| 用户明确 scaffold only / 先别问 | 只 scaffold，不 grill，不建 task |
-
-启用 Trellis 时必须保持 `session_auto_commit: false`，并遵守本项目 Git/PR 授权规则。
-
-<!-- DXM-TRELLIS:END -->

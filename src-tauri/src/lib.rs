@@ -76,6 +76,7 @@ pub fn run() {
             commands::scan_runtime_status,
             commands::import_plus_runtime,
             commands::upsert_relay_runtime,
+            commands::inspect_switch_processes,
             commands::list_codex_processes,
             commands::close_codex_processes,
             commands::launch_chatgpt,

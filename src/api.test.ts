@@ -732,6 +732,7 @@ describe('dashboard API', () => {
     expect(invoke).toHaveBeenCalledWith('switch_runtime', {
       runtimeId: 'relay',
       relayPreference: null,
+      allowForceClose: null,
       onProgress: expect.any(Channel),
     });
     payload.onProgress.onmessage({

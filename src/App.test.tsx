@@ -36,6 +36,7 @@ const apiMocks = vi.hoisted(() => ({
   setMobileContinuityEnabled: vi.fn(),
   acknowledgeMobileContinuityNotice: vi.fn(),
   publishMobileContinuitySession: vi.fn(),
+  inspectSwitchProcesses: vi.fn(),
   listCodexProcesses: vi.fn(),
   closeCodexProcesses: vi.fn(),
   launchChatgpt: vi.fn(),
@@ -258,6 +259,7 @@ describe('App release-hardening UI', () => {
       mock.mockReset();
       mock.mockResolvedValue(undefined);
     }
+    apiMocks.inspectSwitchProcesses.mockResolvedValue([0, 0]);
     apiMocks.listCodexProcesses.mockResolvedValue([]);
     apiMocks.requestAppExit.mockResolvedValue({ scheduled: true });
     apiMocks.launchChatgpt.mockResolvedValue({ status: 'alreadyRunning', message: null });
@@ -686,7 +688,7 @@ describe('App release-hardening UI', () => {
     })} />);
     await overview.findByText('运行态不可用');
     expect(overview.queryByText('API 中转站')).toBeNull();
-    expect(screen.getAllByText('route read failed')).toHaveLength(1);
+    expect(screen.getAllByText('当前运行态读取失败，请刷新后重试。')).toHaveLength(1);
   });
 
   it('previews the latest operations and expands details without refetching history', async () => {
@@ -876,11 +878,12 @@ describe('App release-hardening UI', () => {
     render(<App loadDashboard={() => Promise.resolve(dashboardData())} />);
     await screen.findByRole('button', { name: '诊断' });
 
-    window.dispatchEvent(new ErrorEvent('error', {
+    act(() => { window.dispatchEvent(new ErrorEvent('error', {
       message: 'sk-user-secret',
       filename: 'file:///C:/Users/alice/private.ts',
       error: new Error('private stack value'),
-    }));
+    })); });
+    expect(screen.getByRole('alertdialog').textContent).not.toContain('sk-user-secret');
 
     await waitFor(() => expect(apiMocks.recordFrontendDiagnostic).toHaveBeenCalledTimes(1));
     expect(apiMocks.recordFrontendDiagnostic).toHaveBeenCalledWith({
@@ -961,6 +964,88 @@ describe('App release-hardening UI', () => {
     expect((within(relay).getByRole('button', { name: '重新应用中转站' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('saves a new relay without inheriting the official account model', async () => {
+    const data = dashboardData();
+    if (data.runtimes.status !== 'ready') throw new Error('fixture mismatch');
+    data.runtimes.data = data.runtimes.data.filter((item) => item.kind === 'plus');
+    render(<App loadDashboard={() => Promise.resolve(data)} />);
+    fireEvent.click(await screen.findByRole('button', { name: '配置中转站' }));
+    const panel = within(screen.getByRole('region', { name: '配置 API 中转站' }));
+    const model = panel.getByLabelText('默认模型') as HTMLInputElement;
+    expect(model.value).toBe('');
+    expect(model.closest('details')?.open).toBe(false);
+    fireEvent.change(panel.getByLabelText('Base URL'), { target: { value: 'relay.example.com' } });
+    fireEvent.change(panel.getByLabelText('API Key'), { target: { value: 'fixture' } });
+    fireEvent.click(panel.getByRole('button', { name: '保存中转站' }));
+    await waitFor(() => expect(apiMocks.upsertRelayRuntime).toHaveBeenCalledWith({
+      baseUrl: 'https://relay.example.com', apiKey: 'fixture', model: '', transport: 'http',
+    }));
+  });
+
+  it.each([false, true])('requires desktop close consent and forwards force = %s only for this attempt', async (force) => {
+    apiMocks.inspectSwitchProcesses.mockResolvedValue([3, 0]);
+    apiMocks.switchRuntime.mockReturnValue(deferred<RuntimeSwitchResult>().promise);
+    render(<App loadDashboard={() => Promise.resolve(dashboardData())} />);
+    const trigger = await screen.findByRole('button', { name: '切换到 ChatGPT 账号' });
+    fireEvent.click(trigger);
+    const prompt = await screen.findByRole('dialog', { name: '切换前需要关闭桌面应用' });
+    expect(apiMocks.switchRuntime).not.toHaveBeenCalled();
+    fireEvent.click(within(prompt).getByRole('button', { name: '取消' }));
+    expect(apiMocks.switchRuntime).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    const checkbox = await screen.findByRole('checkbox', { name: /允许强制关闭/ });
+    expect((checkbox as HTMLInputElement).checked).toBe(false);
+    if (force) fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: '关闭并切换' }));
+    await waitFor(() => expect(apiMocks.switchRuntime).toHaveBeenCalledWith('plus', expect.any(Function), force));
+    expect(apiMocks.closeCodexProcesses).not.toHaveBeenCalled();
+  });
+
+  it('retries failed process inspection without claiming a switch was attempted', async () => {
+    apiMocks.inspectSwitchProcesses.mockRejectedValueOnce(new Error('failed to read the Windows process snapshot'));
+    apiMocks.inspectSwitchProcesses.mockResolvedValue([2, 0]);
+    render(<App loadDashboard={() => Promise.resolve(dashboardData())} />);
+    fireEvent.click(await screen.findByRole('button', { name: '切换到 ChatGPT 账号' }));
+    expect(await screen.findByText('无法检测桌面应用和独立 CLI，尚未执行切换。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重新检测并重试' }));
+    expect(await screen.findByRole('dialog', { name: '切换前需要关闭桌面应用' })).toBeTruthy();
+    expect(apiMocks.switchRuntime).not.toHaveBeenCalled();
+  });
+
+  it('allows retry after graceful timeout and asks again before forcing', async () => {
+    apiMocks.inspectSwitchProcesses.mockResolvedValue([2, 0]);
+    apiMocks.switchRuntime.mockImplementationOnce(async (_target, progress) => {
+      progress({ phase: 'failed', timestampMs: 120, reason: 'processCloseFailed', outcome: 'failedBeforeWrite' });
+      throw new Error('desktop graceful close timed out');
+    });
+    apiMocks.switchRuntime.mockReturnValue(deferred<RuntimeSwitchResult>().promise);
+    render(<App loadDashboard={() => Promise.resolve(dashboardData())} />);
+    fireEvent.click(await screen.findByRole('button', { name: '切换到 ChatGPT 账号' }));
+    fireEvent.click(await screen.findByRole('button', { name: '关闭并切换' }));
+    expect(await screen.findByText('等待 8 秒后桌面应用仍未退出，尚未强制关闭。')).toBeTruthy();
+    const retry = screen.getByRole('button', { name: '重新检测并重试' });
+    await waitFor(() => expect(retry).toHaveProperty('disabled', false));
+    fireEvent.click(retry);
+    const choice = await screen.findByRole('checkbox', { name: /允许强制关闭/ });
+    expect(choice).toHaveProperty('checked', false);
+    fireEvent.click(choice);
+    fireEvent.click(screen.getByRole('button', { name: '关闭并切换' }));
+    await waitFor(() => expect(apiMocks.switchRuntime).toHaveBeenCalledTimes(2));
+    expect(apiMocks.switchRuntime.mock.calls.map((call) => call[2])).toEqual([false, true]);
+  });
+
+  it('blocks standalone writers and rechecks before switching', async () => {
+    apiMocks.inspectSwitchProcesses.mockResolvedValueOnce([2, 1]).mockResolvedValue([0, 0]);
+    apiMocks.switchRuntime.mockReturnValue(deferred<RuntimeSwitchResult>().promise);
+    render(<App loadDashboard={() => Promise.resolve(dashboardData())} />);
+    fireEvent.click(await screen.findByRole('button', { name: '切换到 ChatGPT 账号' }));
+    const prompt = await screen.findByRole('dialog', { name: '独立 Codex 任务仍在运行' });
+    expect(within(prompt).queryByRole('checkbox')).toBeNull();
+    expect(apiMocks.switchRuntime).not.toHaveBeenCalled();
+    fireEvent.click(within(prompt).getByRole('button', { name: '重新检测' }));
+    await waitFor(() => expect(apiMocks.switchRuntime).toHaveBeenCalledWith('plus', expect.any(Function), undefined));
+  });
+
   it('uses a controlled password form instead of prompt for relay credentials', async () => {
     const prompt = vi.spyOn(window, 'prompt');
     render(<App loadDashboard={() => Promise.resolve(dashboardData())} />);
@@ -975,7 +1060,7 @@ describe('App release-hardening UI', () => {
     const key = within(panel).getByLabelText('API Key') as HTMLInputElement;
     expect(key.type).toBe('password');
     fireEvent.change(within(panel).getByLabelText('Base URL'), { target: { value: 'https://new.example.com/v1' } });
-    fireEvent.change(within(panel).getByLabelText('模型'), { target: { value: 'gpt-5.5-mini' } });
+    fireEvent.change(within(panel).getByLabelText('默认模型'), { target: { value: 'gpt-5.5-mini' } });
     fireEvent.change(key, { target: { value: 'sk-secret' } });
     fireEvent.click(within(panel).getByRole('button', { name: '保存中转站' }));
 
@@ -1105,7 +1190,7 @@ describe('App release-hardening UI', () => {
     const panelClosedBeforeRefresh = screen.queryByRole('region', { name: '配置 API 中转站' }) === null;
     const configureEnabledBeforeRefresh = !(screen.getByRole('button', { name: '配置中转站' }) as HTMLButtonElement).disabled;
     pendingRefresh.reject(new Error('refresh failed'));
-    expect(await screen.findByText(/操作已成功，但状态刷新失败：refresh failed/)).toBeTruthy();
+    expect(await screen.findByText(/操作已成功，但状态刷新失败：请刷新页面查看最新状态。/)).toBeTruthy();
     expect(panelClosedBeforeRefresh).toBe(true);
     expect(configureEnabledBeforeRefresh).toBe(true);
   });
@@ -1131,18 +1216,25 @@ describe('App release-hardening UI', () => {
     const panel = screen.getByRole('region', { name: '配置 API 中转站' });
     const key = within(panel).getByLabelText('API Key') as HTMLInputElement;
     fireEvent.change(key, { target: { value: 'sk-retry-value' } });
-    fireEvent.click(within(panel).getByRole('button', { name: '保存中转站' }));
+    const save = within(panel).getByRole('button', { name: '保存中转站' });
+    save.focus();
+    fireEvent.click(save);
 
-    expect(await within(panel).findByText('relay store unavailable')).toBeTruthy();
-    expect(screen.getAllByText('relay store unavailable')).toHaveLength(1);
-    expect(within(panel).getByText(/请按受支持合同重新填写/)).toBeTruthy();
+    const alert = await screen.findByRole('alertdialog', { name: '配置中转站失败' });
+    expect(within(alert).getByText('无法读取运行态配置，请检查本地存储或重新保存配置。')).toBeTruthy();
+    expect(within(alert).getByText('relay store unavailable').closest('details')?.open).toBe(false);
+    expect(document.querySelector('main')?.hasAttribute('inert')).toBe(true);
+    fireEvent.keyDown(alert, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(save));
+    expect(within(panel).getByText(/请检查地址、API Key 和传输方式/)).toBeTruthy();
     fireEvent.click(within(panel).getByRole('button', { name: '导出本次诊断' }));
     await waitFor(() => expect(apiMocks.exportDiagnostics)
       .toHaveBeenCalledWith('save-relay-1780000000000-42-2'));
     await waitFor(() => expect(apiMocks.loadRuntimeDashboard).toHaveBeenCalledTimes(1));
     const saveEnabledBeforeRefresh = !(within(panel).getByRole('button', { name: '保存中转站' }) as HTMLButtonElement).disabled;
     pendingRefresh.reject(new Error('history refresh failed'));
-    await waitFor(() => expect(within(panel).getByText('relay store unavailable')).toBeTruthy());
+    await waitFor(() => expect(within(panel).getByText('无法读取运行态配置，请检查本地存储或重新保存配置。')).toBeTruthy());
     expect(key.value).toBe('sk-retry-value');
     expect(saveEnabledBeforeRefresh).toBe(true);
     expect(screen.queryByText('history refresh failed')).toBeNull();
@@ -1153,7 +1245,7 @@ describe('App release-hardening UI', () => {
     data.sessions = { status: 'error', error: 'SQLite locked' };
     render(<App loadDashboard={() => Promise.resolve(data)} />);
 
-    expect(await screen.findByText('SQLite locked')).toBeTruthy();
+    expect(await screen.findByText('会话数据库正被占用，请等待其他任务完成。')).toBeTruthy();
     expect((screen.getByRole('button', { name: '会话合并与修复' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: '保存当前账号态' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -1395,7 +1487,7 @@ describe('App release-hardening UI', () => {
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
     const syncEnabledBeforeRefresh = !(screen.getByRole('button', { name: '会话合并与修复' }) as HTMLButtonElement).disabled;
     pendingRefresh.reject(new Error('refresh failed'));
-    expect(await screen.findByText(/操作已成功，但状态刷新失败：refresh failed/)).toBeTruthy();
+    expect(await screen.findByText(/操作已成功，但状态刷新失败：请刷新页面查看最新状态。/)).toBeTruthy();
     expect(syncEnabledBeforeRefresh).toBe(true);
   });
 
@@ -1422,7 +1514,7 @@ describe('App release-hardening UI', () => {
     fireEvent.click(await screen.findByRole('button', { name: '会话合并与修复' }));
     fireEvent.click(await screen.findByRole('button', { name: '开始合并与修复' }));
 
-    expect(await screen.findByText('sync apply failed')).toBeTruthy();
+    expect(await screen.findByText('会话同步失败，请核对操作记录后重试。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '导出本次诊断' })).toBeTruthy();
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
     const syncEnabledBeforeRefresh = !(screen.getByRole('button', { name: '会话合并与修复' }) as HTMLButtonElement).disabled;
@@ -1702,7 +1794,7 @@ describe('App release-hardening UI', () => {
 
     const flow = await screen.findByRole('region', { name: '自动检查点清理进度' });
     expect(await within(flow).findByText('安全清理任务未完成')).toBeTruthy();
-    expect(within(flow).getByRole('alert').textContent).toContain('operation log is damaged');
+    expect(within(flow).getByRole('alert').textContent).toContain('操作记录不可用，请先导出诊断。');
     expect(confirm).not.toHaveBeenCalled();
     expect(alert).not.toHaveBeenCalled();
     expect(prompt).not.toHaveBeenCalled();
@@ -2048,7 +2140,7 @@ describe('App release-hardening UI', () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(document.querySelector('main')?.hasAttribute('inert')).toBe(true);
     expect(screen.queryByText('切换 ChatGPT 账号处理中')).toBeNull();
-    expect(apiMocks.switchRuntime).toHaveBeenCalledWith('plus', expect.any(Function));
+    await waitFor(() => expect(apiMocks.switchRuntime).toHaveBeenCalledWith('plus', expect.any(Function), undefined));
     expect(apiMocks.listCodexProcesses).not.toHaveBeenCalled();
     expect(apiMocks.closeCodexProcesses).not.toHaveBeenCalled();
 
@@ -2189,7 +2281,7 @@ describe('App release-hardening UI', () => {
       switchButton.click();
       switchButton.click();
     });
-    expect(apiMocks.switchRuntime).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(apiMocks.switchRuntime).toHaveBeenCalledTimes(1));
 
     act(() => onProgress({ phase: 'applyingRuntime', timestampMs: 110 }));
     expect(document.querySelector('main')?.hasAttribute('inert')).toBe(true);
@@ -2270,6 +2362,7 @@ describe('App release-hardening UI', () => {
     await waitFor(() => expect(apiMocks.switchRuntime).toHaveBeenCalledWith(
       'relay',
       expect.any(Function),
+      undefined,
     ));
     expect(screen.queryByRole('region', { name: '选择中转站切换方式' })).toBeNull();
   });
@@ -2452,6 +2545,7 @@ describe('App release-hardening UI', () => {
     );
 
     fireEvent.click(await screen.findByRole('button', { name: '切换到 ChatGPT 账号' }));
+    await waitFor(() => expect(apiMocks.switchRuntime).toHaveBeenCalledTimes(1));
     act(() => onProgress({ phase: 'syncingIncrementalSessions', timestampMs: 20 }));
     const closeEvent = { preventDefault: vi.fn() };
     act(() => closeHandler?.(closeEvent));
@@ -2495,7 +2589,7 @@ describe('App release-hardening UI', () => {
     expect(await screen.findByText(/窗口保护初始化失败/)).toBeTruthy();
     expect((screen.getByRole('button', { name: '切换到中转站' }) as HTMLButtonElement).disabled)
       .toBe(true);
-    expect(screen.getAllByText(/无法确认本机 Codex 写入进程/)).toHaveLength(2);
+    expect(screen.getAllByText(/窗口关闭保护初始化失败/)).toHaveLength(2);
     expect(apiMocks.switchRuntime).not.toHaveBeenCalled();
   });
 
@@ -2509,6 +2603,7 @@ describe('App release-hardening UI', () => {
     render(<App loadDashboard={() => Promise.resolve(dashboardData())} />);
 
     fireEvent.click(await screen.findByRole('button', { name: '切换到 ChatGPT 账号' }));
+    await waitFor(() => expect(apiMocks.switchRuntime).toHaveBeenCalledTimes(1));
     act(() => onProgress({ phase: 'applyingRuntime', timestampMs: 100 }));
 
     act(() => {

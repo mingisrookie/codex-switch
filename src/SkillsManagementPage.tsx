@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { ReportActionError } from './OperationErrorDialog';
+import { errorMessage, rawMessage } from './operationMessages';
 import { useEffect, useRef, useState } from 'react';
 import {
   Download,
@@ -46,6 +49,7 @@ export function SkillsManagementPage({
   installSkill = defaultInstallSkill,
   saveSkillConfig = defaultSaveSkillConfig,
 }: SkillsManagementPageProps) {
+  const reportError = useContext(ReportActionError);
   const [state, setState] = useState<DomainState<SkillStatus[]>>({ status: 'loading' });
   const [error, setError] = useState<SkillFailureView | null>(null);
   const [receipt, setReceipt] = useState<OperationView | null>(null);
@@ -128,7 +132,8 @@ export function SkillsManagementPage({
       if (replacing) closePendingInstall();
       refreshInBackground('技能安装已成功');
     } catch (reason) {
-      setError(failureView(reason));
+      if (reportError) reportError({ ...failureView(reason), title: '技能安装失败', message: rawMessage(reason) });
+      else setError(failureView(reason));
       void refreshSkills(false).catch(() => undefined);
     } finally {
       onBusyChange(null);
@@ -159,7 +164,8 @@ export function SkillsManagementPage({
       refreshInBackground('技能配置已保存');
       return true;
     } catch (reason) {
-      setConfigError(failureView(reason));
+      if (reportError) reportError({ ...failureView(reason), title: '保存技能配置失败', message: rawMessage(reason) });
+      else setConfigError(failureView(reason));
       return false;
     } finally {
       onBusyChange(null);
@@ -429,15 +435,6 @@ function normalizeInputUrl(value: string) {
 
 function isLoopbackHost(hostname: string) {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
-}
-
-function errorMessage(reason: unknown) {
-  if (reason instanceof Error) return reason.message;
-  if (reason && typeof reason === 'object' && 'message' in reason) {
-    const message = (reason as { message?: unknown }).message;
-    if (typeof message === 'string') return message;
-  }
-  return String(reason);
 }
 
 function failureView(reason: unknown): SkillFailureView {
