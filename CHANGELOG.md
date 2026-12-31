@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.4.2 - 2026-12-31
+
+### 配置中转站时，模型可以留空
+
+- 首次配置只需填写中转站地址和 API Key。默认模型和连接方式收进“高级设置”，默认使用 HTTP Responses。
+- 模型留空时由客户端选模，应用配置会清除上一条路由指定的默认模型。升级会保留已保存的模型。如需取消旧默认值，请清空后重新应用。
+
+### 切换前确认关闭，失败后保留现场
+
+- 检测到桌面客户端正在运行时，切换窗口会提示保存工作。确认后先尝试正常关闭，切换成功后尝试重新打开。
+- 只有勾选允许本次强制关闭，正常退出超时后才会强制结束桌面客户端。强制关闭可能丢失未保存的工作。独立运行的 Codex CLI 需要手动退出，随后可在原窗口重新检测。
+- 常见操作失败时会弹窗显示中文原因和处理建议，可展开查看技术详情。输入内容会保留，确认未写入或已回滚时可直接重试。
+
+### 升级与验证
+
+- Windows x64 用户可从 v0.4.1 点击“检查更新”，也可下载下方的 `codex-switch.exe`。EXE 未做 Windows Authenticode 签名（**NotSigned**）。随附的 `codex-switch.cdx.json` 是 Rust 组件清单。
+- 前端和发布脚本检查包括 `npm test -- --run`、`npm run typecheck`、`npm run build`、`npm run check:docs` 和 `node --test scripts/v030-release-harness.test.mjs scripts/supply-chain-contract.test.mjs`。
+- Rust 检查包括 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings` 和 `cargo test --locked --all-targets --features runtime-evidence`。
+
 ## v0.4.1 - 2026-12-12
 
 ### 更快找到当前路由和常用操作

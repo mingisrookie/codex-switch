@@ -5,7 +5,7 @@
 <h3 align="center">
   <a href="https://github.com/mingisrookie/codex-switch/releases/latest/download/codex-switch.exe">↓ 下载 Windows 版</a>
    ·  <a href="#快速开始">快速开始</a>
-   ·  <a href="https://github.com/mingisrookie/codex-switch/releases/tag/v0.4.1">v0.4.1</a>
+   ·  <a href="https://github.com/mingisrookie/codex-switch/releases/tag/v0.4.2">v0.4.2</a>
 </h3>
 
 <p align="center">
@@ -68,7 +68,7 @@ ChatGPT Switch 是一个独立开源的 Windows 桌面工具，与 OpenAI 无隶
 - **本机凭据**　工具用当前 Windows 用户的 DPAPI 加密保存 API Key，界面不回填密钥。启用 API 后，客户端需要读取受管 `config.toml` 中的 bearer token。切回官方模式会移除这段受管配置。请勿分享该文件。
 - **对话与服务**　切换不会默认批量上传历史会话。使用 API 模式时，新请求会发给你配置的服务。请确认服务商的数据政策、访问权限和费用。本机操作完成不代表手机或远端已收到会话。
 - **备份与恢复**　迁移、合并或清理前请创建完整备份。遇到冲突时按界面提示复核，排障可从“诊断”导出脱敏信息。公开分享前请再次检查文件内容。
-- **下载与签名**　Windows x64 便携版未做 Authenticode 签名（`NotSigned`）。可查看 [构建流程](https://github.com/mingisrookie/codex-switch/actions/workflows/ci.yml)、[Rust 组件清单](https://github.com/mingisrookie/codex-switch/releases/download/v0.4.1/codex-switch.cdx.json) 和 [发布验证说明](docs/RELEASE_VERIFICATION.md)。GitHub 构建证明与 Windows 代码签名用途不同。
+- **下载与签名**　Windows x64 便携版未做 Authenticode 签名（`NotSigned`）。可查看 [构建流程](https://github.com/mingisrookie/codex-switch/actions/workflows/ci.yml)、[Rust 组件清单](https://github.com/mingisrookie/codex-switch/releases/download/v0.4.2/codex-switch.cdx.json) 和 [发布验证说明](docs/RELEASE_VERIFICATION.md)。GitHub 构建证明与 Windows 代码签名用途不同。
 
 ## 常见问题
 
